@@ -23,7 +23,7 @@ const sandbox = {
   Promise,
   setTimeout,
   performance: { now: () => 0 },
-  document: { createElement: () => fakeCanvas() },
+  document: { createElement: () => fakeCanvas(), createTextNode: (t) => ({ t }) },
   SportsQuiz: { create: (cfg) => games.push(cfg), pick: (a) => a[Math.floor(Math.random() * a.length)], shuffle: (a) => a, commons: (f) => f },
 };
 sandbox.window = sandbox;
@@ -125,6 +125,16 @@ const cr = cricket.rules;
 const st = cr.newState({ balls: 30, wkts: 5 });
 while (!cr.over(st)) cr.resolve(st, { right: Math.random() < 0.7, timeout: false, speed: Math.random(), secs: Math.random() * 20, diff: 2 });
 if (!/^\d+\/\d+$/.test(cr.summary(st).big)) problems.push("cricketle summary looks wrong");
+// the scorebug and the scorecard add up
+const fakeEl = (tag, cls, text) => ({ tag, cls, text, kids: [], append(...k) { this.kids.push(...k); } });
+const bug = cr.scorebug(st);
+if (bug.score !== `${st.runs}-${st.wkts}` || !Array.isArray(bug.balls) || bug.balls.length > 6) problems.push("cricketle scorebug looks wrong");
+const batted = st.bat.reduce((t, b) => t + b.r, 0);
+if (batted !== st.runs) problems.push(`cricketle: batters' runs (${batted}) don't add up to the total (${st.runs})`);
+if (st.bat.reduce((t, b) => t + b.b, 0) !== st.balls) problems.push("cricketle: balls faced don't add up");
+if (st.fow.length !== st.wkts) problems.push("cricketle: fall of wickets doesn't match");
+cr.scorecard(st, fakeEl);
+if (!football.rules.scorebug(football.rules.newState(football.rules.defaults)).team) problems.push("footble scorebug missing");
 
 if (problems.length) {
   console.log(problems.join("\n"));

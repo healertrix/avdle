@@ -171,6 +171,93 @@
     return p;
   }
 
+  // ---------- a dropdown in the game's own style ----------
+  // options: [[value, label, note?]]; keyboard: arrows, Home/End, Enter, Escape, type to jump
+  function dropdown(label, options, value, onChange) {
+    const wrap = el("div", "sq-dd");
+    const btn = el("button", "sq-dd-btn");
+    btn.type = "button";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", label);
+    const text = el("span", "sq-dd-text");
+    btn.append(text, el("i", "sq-dd-chev"));
+    const list = el("ul", "sq-dd-list");
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    let cur = options.some((o) => o[0] === value) ? value : options[0][0];
+    let active = 0;
+    const items = options.map(([v, l, note], i) => {
+      const li = el("li", "sq-dd-opt");
+      li.setAttribute("role", "option");
+      li.append(el("span", null, l));
+      if (note) li.append(el("small", null, note));
+      li.addEventListener("mousedown", (e) => e.preventDefault());
+      li.addEventListener("click", () => choose(i));
+      li.addEventListener("mousemove", () => focusItem(i));
+      list.append(li);
+      return li;
+    });
+    const sync = () => {
+      const i = options.findIndex((o) => o[0] === cur);
+      text.textContent = options[i][1];
+      items.forEach((li, j) => li.setAttribute("aria-selected", j === i ? "true" : "false"));
+    };
+    const focusItem = (i) => {
+      active = (i + items.length) % items.length;
+      items.forEach((li, j) => li.classList.toggle("active", j === active));
+      items[active].scrollIntoView({ block: "nearest" });
+    };
+    const openList = () => {
+      list.hidden = false;
+      wrap.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+      focusItem(Math.max(0, options.findIndex((o) => o[0] === cur)));
+      document.addEventListener("mousedown", outside, true);
+    };
+    const closeList = () => {
+      list.hidden = true;
+      wrap.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+      document.removeEventListener("mousedown", outside, true);
+    };
+    const outside = (e) => !wrap.contains(e.target) && closeList();
+    function choose(i) {
+      cur = options[i][0];
+      sync();
+      closeList();
+      btn.focus();
+      onChange(cur);
+    }
+    btn.addEventListener("click", () => (list.hidden ? openList() : closeList()));
+    btn.addEventListener("keydown", (e) => {
+      const k = e.key;
+      if (list.hidden && ["ArrowDown", "ArrowUp", "Enter", " "].includes(k)) {
+        e.preventDefault();
+        return openList();
+      }
+      if (list.hidden) return;
+      if (k === "ArrowDown") focusItem(active + 1);
+      else if (k === "ArrowUp") focusItem(active - 1);
+      else if (k === "Home") focusItem(0);
+      else if (k === "End") focusItem(items.length - 1);
+      else if (k === "Enter" || k === " ") choose(active);
+      else if (k === "Escape" || k === "Tab") {
+        if (k === "Escape") e.stopPropagation();
+        return closeList();
+      } else if (k.length === 1) {
+        const j = options.findIndex((o, n) => n > active && o[1].toLowerCase().startsWith(k.toLowerCase()));
+        const j0 = options.findIndex((o) => o[1].toLowerCase().startsWith(k.toLowerCase()));
+        if (j >= 0 || j0 >= 0) focusItem(j >= 0 ? j : j0);
+      } else return;
+      e.preventDefault();
+    });
+    wrap.append(btn, list);
+    sync();
+    wrap.value = () => cur;
+    return wrap;
+  }
+
   // ---------- the confirm box (instead of the browser's) ----------
   function confirmBox(host, title, text, yes, no) {
     return new Promise((res) => {
@@ -239,6 +326,7 @@
         <span class="sq-brand"><i aria-hidden="true">${cfg.icon}</i><b>${cfg.title}</b></span>
         <span class="sq-meta" data-meta></span>
         <span class="sq-score" data-score></span>
+        <div class="sq-bug" data-bug hidden></div>
         <button class="sq-x" type="button" data-exit title="Back to Avdle">✕ <span>Exit</span></button>
       </header>
       <div class="sq-pop" data-pop aria-live="polite"></div>
@@ -303,6 +391,39 @@
     let token = 0;
     const TIME = cfg.time || 20;
     function header() {
+      const bug = $("[data-bug]");
+      if (G && cfg.rules.scorebug) {
+        const b = cfg.rules.scorebug(G.st);
+        $("[data-meta]").textContent = "";
+        $("[data-score]").textContent = "";
+        bug.hidden = false;
+        bug.replaceChildren();
+        const main = el("div", "bug-main");
+        main.append(el("span", "bug-team", b.team), el("span", "bug-score", b.score));
+        const ov = el("span", "bug-overs", b.overs);
+        if (b.of) ov.append(el("small", null, b.of));
+        main.append(ov);
+        if (b.rr) main.append(el("span", "bug-rr", b.rr));
+        bug.append(main);
+        const sub = el("div", "bug-sub");
+        if (b.batters) {
+          const bats = el("div", "bug-bats");
+          for (const [name, line, on] of b.batters) {
+            const x = el("span", "bug-bat" + (on ? " on" : ""));
+            x.append(el("b", null, name), el("span", null, line));
+            bats.append(x);
+          }
+          sub.append(bats);
+        }
+        const over = el("div", "bug-over");
+        if (b.label) over.append(el("span", "bug-over-label", b.label));
+        for (const [c, k] of b.balls) over.append(el("span", "bug-ball " + (k || ""), c));
+        for (let i = b.balls.length; i < (b.slots || 0); i++) over.append(el("span", "bug-ball empty", ""));
+        sub.append(over);
+        bug.append(sub);
+        return;
+      }
+      bug.hidden = true;
       $("[data-meta]").textContent = G ? cfg.rules.meta(G.st) : "";
       $("[data-score]").textContent = G ? cfg.rules.score(G.st) : "";
     }
@@ -314,7 +435,11 @@
 
     function drawQ(noPhoto) {
       const cat = G.cat;
-      const inCat = (q) => (cat === "all" || q.cat === cat) && !(noPhoto && q.person);
+      // players: in the photos section the player picks the level; when mixed, mostly the famous ones
+      // with the odd random pick to keep it fresh
+      const lvl = cat === "photo" ? G.settings.playerLevel || "all" : Math.random() < 0.15 ? "all" : "1";
+      const levelOk = (q) => !q.person || lvl === "all" || String(q.diff) === lvl;
+      const inCat = (q) => (cat === "all" || q.cat === cat) && !(noPhoto && q.person) && levelOk(q);
       let pool = QS.filter((q) => inCat(q) && !G.used.has(q.id));
       let fresh = pool.filter((q) => !SEEN.has(q.id));
       if (!fresh.length) {
@@ -332,8 +457,8 @@
         const photos = fresh.filter((q) => q.person), written = fresh.filter((q) => !q.person);
         if (photos.length && written.length) fresh = Math.random() < 0.25 ? photos : written;
       }
-      // gets harder as the game goes on
-      const want = cfg.rules.difficulty(G.st);
+      // gets harder as the game goes on (players keep the level chosen above)
+      const want = fresh[0] && fresh[0].person ? fresh[0].diff : cfg.rules.difficulty(G.st);
       const near = fresh.filter((q) => Math.abs(q.diff - want) < 1);
       const q = pick(near.length >= 3 ? near : fresh);
       G.used.add(q.id);
@@ -412,35 +537,34 @@
       for (const q of QS) counts[q.cat] = (counts[q.cat] || 0) + 1;
       const secWrap = el("div", "sq-field");
       secWrap.append(el("label", "sq-label", "Questions"));
-      const sel = el("select", "sq-select");
-      sel.setAttribute("aria-label", "Which questions");
-      const add = (value, label) => {
-        const o = el("option", null, label);
-        o.value = value;
-        sel.append(o);
-      };
-      add("all", `Everything mixed · ${QS.length} questions`);
-      for (const [k, label] of cfg.cats) if (counts[k]) add(k, `${label} · ${counts[k]}`);
-      sel.value = [...sel.options].some((o) => o.value === S.get("cat", "all")) ? S.get("cat", "all") : "all";
+      const settings = { ...cfg.rules.defaults, playerLevel: "1", ...S.get("settings", {}) };
+      let cat = S.get("cat", "all");
+      const secOpts = [["all", "Everything mixed", `${QS.length} questions`], ...cfg.cats.filter(([k]) => counts[k]).map(([k, label]) => [k, label, `${counts[k]}`])];
+      if (!secOpts.some((o) => o[0] === cat)) cat = "all";
+      const levelWrap = el("div", "sq-field");
+      const sel = dropdown("Which questions", secOpts, cat, (v) => {
+        cat = v;
+        levelWrap.hidden = v !== "photo";
+        requestAnimationFrame(measure);
+      });
       secWrap.append(sel);
       box.append(secWrap);
+      // which players, for the photos section
+      if (cfg.peopleLevels) {
+        const n = (d) => PEOPLE.filter((p) => d === "all" || String(p.diff) === d).length;
+        levelWrap.append(el("label", "sq-label", "Players"));
+        levelWrap.append(dropdown("Which players", cfg.peopleLevels.map(([v, l]) => [v, l, `${n(v)} players`]), settings.playerLevel, (v) => (settings.playerLevel = v)));
+        levelWrap.hidden = cat !== "photo";
+        box.append(levelWrap);
+      }
 
       // the match: numbers the player picks
-      const settings = { ...cfg.rules.defaults, ...S.get("settings", {}) };
       const grid = el("div", "sq-fields");
       for (const f of cfg.rules.fields) {
         if (f.type === "select") {
           const w = el("div", "sq-field");
           w.append(el("label", "sq-label", f.label));
-          const s = el("select", "sq-select");
-          for (const [v, label] of f.options) {
-            const o = el("option", null, label);
-            o.value = v;
-            s.append(o);
-          }
-          s.value = settings[f.key];
-          s.addEventListener("change", () => (settings[f.key] = s.value));
-          w.append(s);
+          w.append(dropdown(f.label, f.options, settings[f.key], (v) => (settings[f.key] = v)));
           grid.append(w);
         } else grid.append(stepper(f, +settings[f.key], (v) => (settings[f.key] = v)));
       }
@@ -457,9 +581,9 @@
       const go = el("button", "sq-btn primary big", cfg.goLabel);
       go.type = "button";
       go.addEventListener("click", () => {
-        S.set("cat", sel.value);
+        S.set("cat", cat);
         S.set("settings", settings);
-        start({ ...settings }, sel.value);
+        start({ ...settings }, cat);
       });
       box.append(go);
       setPanel(box);
@@ -634,11 +758,16 @@
       if (scene) scene.setup(null);
       const box = el("div", "sq-card sq-end");
       box.append(el("h2", "sq-h", sum.title));
-      box.append(el("p", "sq-big", sum.big));
-      box.append(el("p", "sq-lede", sum.line + (isBest ? " A new personal best!" : "")));
-      const strip = el("div", "sq-strip");
-      G.log.forEach((l) => strip.append(el("span", "sq-ball " + l.out.kind, l.out.chip)));
-      box.append(strip);
+      if (cfg.rules.scorecard) {
+        box.append(cfg.rules.scorecard(G.st, el));
+        if (isBest) box.append(el("p", "sq-best", "A new personal best!"));
+      } else {
+        box.append(el("p", "sq-big", sum.big));
+        box.append(el("p", "sq-lede", sum.line + (isBest ? " A new personal best!" : "")));
+        const strip = el("div", "sq-strip");
+        G.log.forEach((l) => strip.append(el("span", "sq-ball " + l.out.kind, l.out.chip)));
+        box.append(strip);
+      }
       const list = el("ol", "sq-review");
       for (const l of G.log) {
         const li = el("li", l.res.right ? "good" : "bad");
@@ -646,7 +775,9 @@
         li.append(el("span", "sq-ra", l.res.right ? `✓ ${l.answer} · ${l.out.chipText || l.out.chip}` : `✗ ${l.pickText} · answer: ${l.answer}`));
         list.append(li);
       }
-      box.append(list);
+      const qs = el("details", "sq-how sq-qlist");
+      qs.append(el("summary", null, `The questions (${G.log.filter((l) => l.res.right).length} of ${G.log.length} right)`), list);
+      box.append(qs);
       const again = el("button", "sq-btn primary", "Play again");
       again.type = "button";
       const settings = G.settings, cat = G.cat;

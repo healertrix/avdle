@@ -81,17 +81,57 @@
     return VALUES[i < 0 ? 4 : i];
   }
   const WORD = { 6: "SIX", 4: "FOUR", 3: "3 runs", 2: "2 runs", 1: "1 run" };
+  const HOW = { bowled: "b Quizmaster", caught: "c Deep b Quizmaster", lbw: "lbw b Quizmaster", stumped: "st Keeper b Quizmaster", behind: "c Keeper b Quizmaster" };
+  // your batting XI: eleven famous names, a different line-up every innings
+  function lineup() {
+    const famous = (window.CRICKETERS || []).filter((p) => p[5] === 1 && !p[6]).map((p) => p[0]);
+    const pool = famous.length >= 11 ? famous : ["Batter 1", "Batter 2", "Batter 3", "Batter 4", "Batter 5", "Batter 6", "Batter 7", "Batter 8", "Batter 9", "Batter 10", "Batter 11"];
+    const xi = [];
+    while (xi.length < 11 && pool.length) xi.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    return xi;
+  }
+  const surname = (n) => {
+    const parts = String(n).replace(/\s*\(.*\)/, "").split(" ");
+    return parts.length > 1 ? parts.slice(1).join(" ") : parts[0];
+  };
+  const rr = (runs, balls) => (balls ? ((runs * 6) / balls).toFixed(2) : "0.00");
   const rules = {
     defaults: { balls: 12, wkts: 3 },
     fields: [
-      { key: "balls", label: "Balls", min: 1, max: 300, step: 6, note: (v) => `${v} ball${v > 1 ? "s" : ""} · ${Math.floor(v / 6)}${v % 6 ? "." + (v % 6) : ""} overs`, presets: [[6, "1 over"], [12, "2"], [30, "5"], [60, "10"], [120, "20"]] },
+      { key: "balls", label: "Balls", min: 1, max: 300, step: 1, note: (v) => `${Math.floor(v / 6)}${v % 6 ? "." + (v % 6) : ""} overs`, presets: [[6, "1 over"], [12, "2 ov"], [30, "5 ov"], [60, "10 ov"], [120, "20 ov"]] },
       { key: "wkts", label: "Wickets", min: 1, max: 10, step: 1, note: (v) => (v === 1 ? "One life" : `${v} wickets`), presets: [[1, "1"], [3, "3"], [5, "5"], [10, "10"]] },
     ],
-    newState: (o) => ({ maxBalls: +o.balls, maxWkts: +o.wkts, runs: 0, wkts: 0, balls: 0, fours: 0, sixes: 0 }),
+    newState(o) {
+      const xi = lineup();
+      return {
+        maxBalls: +o.balls, maxWkts: +o.wkts, runs: 0, wkts: 0, balls: 0, fours: 0, sixes: 0,
+        xi, bat: xi.map((name) => ({ name, r: 0, b: 0, f4: 0, f6: 0, out: null, in: false })), striker: 0, non: 1, next: 2,
+        overs: [], fow: [],
+      };
+    },
     over: (s) => s.balls >= s.maxBalls || s.wkts >= s.maxWkts,
-    label: (s) => `Ball ${Math.floor(s.balls / 6)}.${(s.balls % 6) + 1}`,
+    label: (s) => `Over ${Math.floor(s.balls / 6) + 1}, ball ${(s.balls % 6) + 1}`,
     meta: (s) => `${overs(s.balls)}/${overs(s.maxBalls)} ov`,
     score: (s) => `${s.runs}/${s.wkts}`,
+    // the TV scorebug: score, overs, run rate, the batters, and this over ball by ball
+    scorebug(s) {
+      const cur = s.overs[Math.floor(Math.max(0, s.balls - 1) / 6)] || [];
+      const st = s.bat[s.striker], ns = s.bat[s.non];
+      const batters = [];
+      if (st && !s.bat[s.striker].out) batters.push([surname(st.name), `${st.r}* (${st.b})`, true]);
+      if (ns && !ns.out) batters.push([surname(ns.name), `${ns.r} (${ns.b})`, false]);
+      return {
+        team: "YOUR XI",
+        score: `${s.runs}-${s.wkts}`,
+        overs: overs(s.balls),
+        of: ` / ${overs(s.maxBalls)}`,
+        rr: `RR ${rr(s.runs, s.balls)}`,
+        batters,
+        label: s.balls && s.balls % 6 === 0 ? `Over ${s.balls / 6}` : "This over",
+        balls: cur.map((x) => [x.c, x.k]),
+        slots: Math.min(6, s.maxBalls - Math.floor(Math.max(0, s.balls - 1) / 6) * 6),
+      };
+    },
     difficulty: (s) => 1 + Math.min(2, (s.balls / Math.max(6, s.maxBalls)) * 3),
     worth: (secs, diff) => {
       const r = runsFor(secs, diff);
@@ -102,31 +142,96 @@
       return VALUES.map((v, i) => [w[i], w[i + 1], String(v)]);
     },
     resolve(s, res) {
+      const ov = Math.floor(s.balls / 6);
+      const thisOver = (s.overs[ov] = s.overs[ov] || []);
+      const b = s.bat[s.striker];
+      b.in = true;
+      s.bat[s.non].in = true;
+      b.b++;
       s.balls++;
+      const endOver = () => {
+        if (s.balls % 6 === 0) [s.striker, s.non] = [s.non, s.striker];
+      };
       if (res.timeout) {
         const shot = pick(SHOTS[0]);
-        return { kind: "dot", chip: "•", chipText: "dot", text: `Too slow: dot ball. ${shot.name}.`, scene: { type: "dot", shot } };
+        thisOver.push({ c: "•", k: "dot", r: 0 });
+        endOver();
+        return { kind: "dot", chip: "•", chipText: "dot", text: `${surname(b.name)}: too slow, dot ball. ${shot.name}.`, scene: { type: "dot", shot } };
       }
       if (!res.right) {
         s.wkts++;
         const o = pick(OUTS);
-        return { kind: "out", chip: "W", chipText: "out", text: o.name + ".", scene: { type: "out", how: o.how } };
+        b.out = HOW[o.how];
+        thisOver.push({ c: "W", k: "out", r: 0 });
+        s.fow.push(`${s.wkts}-${s.runs} (${surname(b.name)}, ${overs(s.balls)} ov)`);
+        if (s.wkts < s.maxWkts && s.next < 11) {
+          s.striker = s.next++;
+          s.bat[s.striker].in = true;
+        }
+        endOver();
+        return { kind: "out", chip: "W", chipText: "out", text: `${o.name}. ${b.name} goes for ${b.r} (${b.b}).`, scene: { type: "out", how: o.how } };
       }
       const runs = runsFor(res.secs, res.diff);
       const shot = pick(SHOTS[runs]);
       s.runs += runs;
-      if (runs === 4) s.fours++;
-      if (runs === 6) s.sixes++;
+      b.r += runs;
+      if (runs === 4) s.fours++, b.f4++;
+      if (runs === 6) s.sixes++, b.f6++;
+      thisOver.push({ c: String(runs), k: runs >= 4 ? "b" + runs : "r", r: runs });
+      if (runs % 2) [s.striker, s.non] = [s.non, s.striker];
+      endOver();
       const w = windows(res.diff), i = VALUES.indexOf(runs);
       const better = i > 0 ? ` Under ${w[i - 1]} s would have been ${WORD[VALUES[i - 1]].toLowerCase()}.` : "";
       return {
         kind: runs >= 4 ? "b" + runs : "r",
         chip: String(runs),
         chipText: WORD[runs],
-        text: `${shot.name}${runs < 4 ? ` (${WORD[runs]})` : ""}.`,
+        text: `${surname(b.name)}: ${shot.name}${runs < 4 ? ` (${WORD[runs]})` : ""}.`,
         reason: `Answered in ${res.secs.toFixed(1)} s on a ${"●".repeat(res.diff)}${"○".repeat(3 - res.diff)} question: ${WORD[runs].toLowerCase()}.${better}`,
         scene: { type: "runs", runs, shot },
       };
+    },
+    // the full scorecard, like a real match: batting, fall of wickets, over by over
+    scorecard(s, el) {
+      const wrap = el("div", "sc");
+      const head = el("div", "sc-head");
+      head.append(el("span", "sc-team", "YOUR XI"), el("span", "sc-total", `${s.runs}/${s.wkts}`), el("span", "sc-ov", `(${overs(s.balls)} ov, RR ${rr(s.runs, s.balls)})`));
+      wrap.append(head);
+      const table = el("table", "sc-table");
+      const thead = el("tr");
+      for (const h of ["Batter", "", "R", "B", "4s", "6s", "SR"]) thead.append(el("th", null, h));
+      table.append(thead);
+      const dnb = [];
+      s.bat.forEach((b, i) => {
+        if (!b.in) return dnb.push(b.name);
+        const tr = el("tr", b.out ? "" : "notout");
+        const notOut = !b.out;
+        tr.append(el("td", "sc-name", b.name + (notOut ? "*" : "")), el("td", "sc-how", b.out || "not out"), el("td", "sc-r", String(b.r)), el("td", null, String(b.b)), el("td", null, String(b.f4)), el("td", null, String(b.f6)), el("td", null, b.b ? ((b.r / b.b) * 100).toFixed(1) : "-"));
+        table.append(tr);
+      });
+      const tw = el("div", "sc-scroll");
+      tw.append(table);
+      wrap.append(tw);
+      const tot = el("div", "sc-line");
+      tot.append(el("b", null, "Total "), document.createTextNode(`${s.runs}/${s.wkts} (${overs(s.balls)} overs) · ${s.fours} fours, ${s.sixes} sixes`));
+      wrap.append(tot);
+      if (dnb.length) wrap.append(el("div", "sc-line muted", `Did not bat: ${dnb.join(", ")}`));
+      if (s.fow.length) wrap.append(el("div", "sc-line", `Fall of wickets: ${s.fow.join(", ")}`));
+      // bowling: the quiz bowled every over
+      const maidens = s.overs.filter((o) => o.length === 6 && o.every((b) => !b.r)).length;
+      wrap.append(el("div", "sc-line", `Bowling: The Quizmaster ${overs(s.balls)}-${maidens}-${s.runs}-${s.wkts}`));
+      // over by over
+      const ob = el("div", "sc-overs");
+      s.overs.forEach((o, i) => {
+        const row = el("div", "sc-over");
+        row.append(el("span", "sc-over-n", `Ov ${i + 1}`));
+        const balls = el("span", "sc-over-balls");
+        for (const b of o) balls.append(el("span", "bug-ball " + b.k, b.c));
+        row.append(balls, el("span", "sc-over-r", `${o.reduce((t, b) => t + b.r, 0)} runs`));
+        ob.append(row);
+      });
+      wrap.append(ob);
+      return wrap;
     },
     summary(s) {
       const sr = s.balls ? ((s.runs / s.balls) * 100).toFixed(0) : 0;
@@ -177,6 +282,7 @@
     ],
     rules,
     people,
+    peopleLevels: [["1", "Famous (the most popular)"], ["2", "Well known"], ["3", "Deep cuts"], ["all", "All players, mixed"]],
     scene3d: window.Cricket3D,
     three: "vendor/three.min.js?v=128",
     data: window.CRICKET_DATA,

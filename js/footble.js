@@ -447,6 +447,15 @@
     label: (s) => `Chance ${s.shots + 1}/${s.n} · ${SCENARIOS[s.scn || "penalty"].name}`,
     meta: (s) => `Chance ${Math.min(s.n, s.shots + (rules.over(s) ? 0 : 1))}/${s.n}`,
     score: (s) => `⚽ ${s.goals} · ${s.pts} pts`,
+    scorebug: (s) => ({
+      team: "YOU",
+      score: `${s.goals}`,
+      overs: `${s.pts} pts`,
+      rr: `Chance ${Math.min(s.n, s.shots + (rules.over(s) ? 0 : 1))}/${s.n}`,
+      label: "Last shots",
+      balls: (s.hist || []).slice(-6).map((h) => [h, h === "⚽" ? "goal" : "miss"]),
+      slots: 6,
+    }),
     difficulty: (s) => 1 + Math.min(2, s.shots / 6),
     worth: (secs, diff) => {
       const t = TIERS[tierFor(secs, diff)];
@@ -459,6 +468,8 @@
     resolve(s, res) {
       const sc = SCENARIOS[s.scn || "penalty"];
       s.shots++;
+      s.hist = s.hist || [];
+      s.hist.push(res.right && !res.timeout ? "⚽" : "✕");
       if (res.timeout) {
         s.misses++;
         s.streak = 0;
