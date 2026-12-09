@@ -10,7 +10,7 @@ A geography game with the look of an explorer's sketchbook: ink line drawings, s
 | Uncharted | 700 |
 | Here be dragons | 1000 |
 
-Modes: **Daily** (5 prompts, the same for everyone on a given date), **Who lived here?** (name a famous person from where they were born and died), **Warpath** (guess the year), **Infinite mode** (never ends: choose map prompts or Warpath) and **Play with friends** (choose a Longshot room or a Warpath war room).
+Modes: **Daily** (5 prompts, the same for everyone on a given date), **Who lived here?** (name a famous person from where they were born and died), **Warpath** (guess the year), **Infinite mode** (never ends: choose map prompts or Warpath) and **Play with friends** (choose a Longshot room or a Warpath war room), plus **Crorepati** (a KBC-style quiz), **Cricketle** (cricket trivia) and **Footble** (football trivia).
 Settings: hide the country name, hide borders, a 60-second clock, and a Night chart theme.
 After each pick you only see your own result; when the five prompts are done, you review every answer on the map.
 
@@ -25,7 +25,7 @@ Then open http://localhost:8787. Single-player modes also work by opening `index
 
 ## Who lived here?
 
-Two markers show where a famous person was born (★) and died (✝), with the dates. Type the name. The full name, a known alias ("MK Gandhi") or the surname alone ("Stalin") counts, and small typos are forgiven. A surname shared by someone more famous needs the first name too ("Gandhi" means Mahatma; Indira needs "Indira"). A hint ("what they did") halves the points. Then the answer card shows their photo, both places and dates, their age, and a short Wikipedia summary of why they're remembered.
+Two markers show where a famous person was born (★) and died (✝), with the dates. Type the name. The full name, a known alias ("MK Gandhi") or the surname alone ("Stalin") counts, and small typos are forgiven. A surname shared by someone more famous needs the first name too ("Gandhi" means Mahatma; Indira needs "Indira"). A hint ("what they did") halves the points, and so does asking for 4 names to choose from (people of the same sex, a similar era and similar fame). Then the answer card shows their photo, both places and dates, their age, and a short Wikipedia summary of why they're remembered.
 
 Each game has five people and gets harder as it goes: two household names, then famous, well known, and a deep cut. Points follow the same tiers (100 to 1000), ranked by fame.
 
@@ -56,6 +56,17 @@ Its own section, with its own screen and its own war rooms. Open it from the big
 - **Monument:** an exact year, or a close answer on a hard moment (fame 4–5), builds a fifth of the empire's great monument: the Ashoka Pillar, the Iron Pillar, Brihadeeswarar Temple, the Taj Mahal, Raigad Fort, the Colosseum, the Süleymaniye Mosque or Machu Picchu.
 - **Difficulty slider** (Recruit to Legend) and **questions** (5 to 20, or ∞ for an endless march: the road loops in laps of 10 and every 10th foe is a boss). **War rooms:** the host picks the empire, difficulty, questions and a clock (none, or 20 to 90 seconds); everyone fights the same foes. With a clock, the server waits 10 seconds between rounds before the next clock starts, so watching your fight doesn't eat into your time. Warpath rooms only play Warpath.
 - Files: `data/events.js` (the moments: `[year, fame 1-5, category, moment, fact]`, with negative years for BC), `js/warpath.js` (scoring, which the server also uses), `js/warpath-empires.js` (maps, routes, enemies, monuments) and `js/warpath-ui.js` (the dot-matrix screen).
+
+## Cricketle and Footble
+
+Two sports quizzes on a dot-matrix stage, built by `js/sportsquiz.js` (the shared engine), `js/cricketle.js` and `js/footble.js`. Questions are in `data/cricket.js` and `data/football.js`: `[category, difficulty 1-3, question, [4 options, right one first], solution]`, plus a `photos` list of `[Wikipedia article, name, difficulty]` for "Who is this?" questions (the photo and a one-line summary come from Wikipedia; three other names from the list are the wrong options). Pick categories (IPL, World Cups, records, crests, who-played-where, India...) and a format before you start.
+
+- **Cricketle** is an innings: each question is a ball. A right answer scores runs, and the faster you answer (and the harder the question) the bigger the hit, from a nudged single to a six. Every result has several different shots, grounded or lofted (a cover drive, a square cut, a paddle sweep, a helicopter shot, a scoop...), with a little field map showing where it went. A wrong answer is a wicket (bowled, caught, lbw, stumped or caught behind); no answer is a dot ball. 2 overs, 5 overs, all out, or one life.
+- **Footble** puts you in front of goal, first person: a penalty, a free kick over a wall, one-on-one, a volley, a header from a corner, a long-range shot or a tight angle. A right answer scores in a way that fits the chance (a Panenka, a curler, a chip over the keeper...); a wrong one is saved, hits the post, goes over or into the wall. 10 or 20 chances, a penalty shoot-out, or sudden death.
+
+## Question ids
+
+Every quiz knows its questions by a stable hash of the text (`js/qbank.js`, FNV-1a). When a bank loads, a repeated question is dropped with one Set lookup, and what you've been asked is kept as a Set in your browser, so you never get the same question twice until you've seen the whole pool. Map prompts, people and Warpath moments use their own stable ids the same way. `npm test` checks every bank for duplicates and leftover drafts and plays every Cricketle and Footble outcome through the scenes.
 
 ## Put it online (Cloudflare Tunnel)
 

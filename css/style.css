@@ -732,3 +732,9 @@ button, .btn, .icon-btn, .tile, .menu-item, .ans-chip, a { touch-action: manipul
   .dock { bottom: 6px; }
   .zoom-ctl { top: 50%; bottom: auto; transform: translateY(-50%); }
 }
+
+/* Who lived here? four names to pick from */
+.guess-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 6px 2px; }
+.guess-opts[hidden] { display: none; }
+.guess-opt { min-height: 44px; white-space: normal; line-height: 1.2; font-size: 14px; padding: 8px 10px; }
+@media (max-width: 420px) { .guess-opts { grid-template-columns: 1fr; } }

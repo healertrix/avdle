@@ -1468,9 +1468,11 @@
   // ---------- solo ----------
   // more moments for the march, avoiding ones seen lately
   function drawMore(n) {
-    const seen = new Set([...store.get("seen", []), ...G.events.map((e) => e.id)]);
+    const SEEN = window.QB ? window.QB.seen("warpath.seen", 800) : null;
+    const seen = new Set([...(SEEN ? SEEN.ids() : store.get("seen", [])), ...G.events.map((e) => e.id)]);
     const more = W.draw(Math.random, n, G.level, seen);
-    store.set("seen", [...seen, ...more.map((e) => e.id)].slice(-300));
+    if (SEEN) for (const e of more) SEEN.add(e.id);
+    else store.set("seen", [...seen, ...more.map((e) => e.id)].slice(-300));
     return more;
   }
   const marchLength = () => (G.infinite ? Infinity : G.events.length);

@@ -18,7 +18,7 @@
     btn.textContent = s === "ready" ? "Remove offline copy" : s === "busy" ? "Downloading…" : "Download for offline play";
     note.textContent = text;
   };
-  const OFF_TEXT = "Saves every question (map, people, Warpath, Crorepati) on this device, about 4 MB. Rooms and Wikipedia summaries still need the internet.";
+  const OFF_TEXT = "Saves every question (map, people, Warpath, Crorepati, Cricketle, Footble) on this device, about 4 MB. Rooms, photos and Wikipedia summaries still need the internet.";
   show("off", OFF_TEXT);
 
   // every file the page loads, read from the page itself so new files are never missed

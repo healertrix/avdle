@@ -604,22 +604,37 @@
       return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
     };
   }
+  // Every question is known by a hash of its text (js/qbank.js), so ids never shift when the bank grows.
+  // A repeated question anywhere in the bank is dropped here, with one Set lookup each.
+  const QBK = window.QB;
+  const BANK = QBK.bank();
+  const TIER_OF = new Map();
+  D.tiers = D.tiers.map((list, t) =>
+    list.filter((q) => {
+      const id = BANK.add(q[0]);
+      if (!id) return false;
+      q.id = id;
+      TIER_OF.set(id, t);
+      return true;
+    })
+  );
+  const SEEN = QBK.seen("kbc.seenQ", 5000);
   function draw(t, used, r) {
-    const pool = D.tiers[t].map((_, k) => `${t}:${k}`).filter((id) => !used.has(id));
+    const pool = D.tiers[t].filter((q) => !used.has(q.id));
     let fresh = pool;
     if (!r) {
-      // on your own, prefer questions you haven't seen yet
-      const seen = new Set(store.get("seen", []));
-      fresh = pool.filter((id) => !seen.has(id));
+      // on your own, never repeat a question until you've had every one in this tier
+      fresh = pool.filter((q) => !SEEN.has(q.id));
       if (!fresh.length) {
-        store.set("seen", [...seen].filter((id) => !id.startsWith(t + ":")));
+        SEEN.forget((id) => TIER_OF.get(id) === t);
         fresh = pool;
       }
     }
     const rand = r || Math.random;
-    const id = fresh[Math.floor(rand() * fresh.length)];
+    const pickQ = fresh[Math.floor(rand() * fresh.length)];
+    const id = pickQ.id;
     used.add(id);
-    const [q, opts, ans, why] = D.tiers[t][+id.split(":")[1]];
+    const [q, opts, ans, why] = pickQ;
     const order = [0, 1, 2, 3];
     for (let i = 3; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
@@ -628,12 +643,7 @@
     return { id, q, opts: order.map((j) => opts[j]), ans: order.indexOf(ans), why, tier: t };
   }
   function markSeen(id) {
-    const seen = store.get("seen", []);
-    if (!seen.includes(id)) {
-      seen.push(id);
-      if (seen.length > 2000) seen.shift();
-      store.set("seen", seen);
-    }
+    SEEN.add(id);
   }
   const Q = () => G.qs[V.i];
 

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { CURATED, LINE_FIXES } from "./facts-source.mjs";
 import { MORE } from "./facts-more.mjs";
+import { MORE2 } from "./facts-more2.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
@@ -169,7 +170,7 @@ const addSet = (set) => {
   for (const id of Object.keys(set.answers)) if (!NAME[id]) throw new Error(`${set.id}: unknown country ${id}`);
   factSets.push(set);
 };
-for (const s of [...CURATED, ...MORE]) addSet(s);
+for (const s of [...CURATED, ...MORE, ...MORE2]) addSet(s);
 const dupIds = factSets.map((s) => s.id).filter((id, i, a) => a.indexOf(id) !== i);
 if (dupIds.length) throw new Error("duplicate set ids " + dupIds);
 

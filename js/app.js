@@ -33,6 +33,8 @@
       } catch {}
     },
   };
+  const SEEN_MAP = window.QB.seen("longshot.seen", 800);
+  const SEEN_PEOPLE = window.QB.seen("longshot.seenPeople", 1200);
   const settings = Object.assign({ names: true, borders: true, timer: false, night: false }, store.get("settings", {}));
   const stats = Object.assign(
     { daily: { played: 0, streak: 0, maxStreak: 0, best: 0, lastKey: null }, unlimited: { runs: 0, best: 0 }, people: { runs: 0, best: 0 } },
@@ -737,7 +739,7 @@
     S.mode = "unlimited";
     S.recorded = false;
     S.runNo = stats.unlimited.runs + 1;
-    S.prompts = E.drawPrompts(Math.random, 5, new Set(store.get("seen", [])));
+    S.prompts = E.drawPrompts(Math.random, 5, new Set(SEEN_MAP.ids()));
     S.picks = [];
     S.idx = 0;
     enterGame();
@@ -745,20 +747,20 @@
   // Infinite: one prompt at a time, every answer shown straight away, and it never ends.
   function startInfinite() {
     S.mode = "infinite";
-    S.prompts = E.drawPrompts(Math.random, 1, new Set(store.get("seen", [])));
+    S.prompts = E.drawPrompts(Math.random, 1, new Set(SEEN_MAP.ids()));
     S.picks = [];
     S.idx = 0;
     enterGame();
   }
   function nextInfinite() {
-    const seen = new Set([...store.get("seen", []), ...S.prompts.map((p) => p.id)]);
+    const seen = new Set([...SEEN_MAP.ids(), ...S.prompts.map((p) => p.id)]);
     S.prompts.push(E.drawPrompts(Math.random, 1, seen)[0]);
     S.idx = S.prompts.length - 1;
     showPrompt();
   }
   function startPractice() {
     S.mode = "practice";
-    S.prompts = E.drawPrompts(Math.random, 1, new Set(store.get("seen", [])));
+    S.prompts = E.drawPrompts(Math.random, 1, new Set(SEEN_MAP.ids()));
     S.picks = [];
     S.idx = 0;
     enterGame();
@@ -834,10 +836,9 @@
     requestDraw();
   }
 
+  // what this player has been asked lately: a Set by stable id (js/qbank.js), one lookup per check
   function markSeen(id) {
-    const seen = store.get("seen", []);
-    if (!seen.includes(id)) seen.push(id);
-    store.set("seen", seen.slice(-500));
+    SEEN_MAP.add(id);
   }
 
   let timerId = null;
@@ -1874,7 +1875,7 @@
     S.runNo = stats.people.runs + 1;
     S.daily = null;
     S.peopleInfinite = infinite === true;
-    S.people = P.draw(Math.random, S.peopleInfinite ? 1 : 5, new Set(store.get("seenPeople", [])), level);
+    S.people = P.draw(Math.random, S.peopleInfinite ? 1 : 5, new Set(SEEN_PEOPLE.ids()), level);
     S.picks = [];
     S.idx = 0;
     showPerson();
@@ -1908,6 +1909,10 @@
     $("#guessBtn").disabled = false;
     $("#hintBtn").disabled = false;
     $("#passBtn").disabled = false;
+    $("#optsBtn").disabled = false;
+    $("#optsBtn").hidden = S.mode === "multi";
+    $("#guessOpts").hidden = true;
+    $("#guessOpts").replaceChildren();
     $("#guessExtra").hidden = false;
     $("#guessStatus").hidden = true;
     $("#guessDock").hidden = false;
@@ -1929,8 +1934,33 @@
     else showHintText(P.hint(S.people[S.idx]));
   }
 
+  // Multiple choice: four names, one of them right. Costs the same as the hint (half points).
+  function showOptions() {
+    if (S.phase !== "guess" || S.mode === "multi") return;
+    const p = S.people[S.idx];
+    S.hint = true;
+    $("#optsBtn").disabled = true;
+    $("#hintBtn").disabled = true;
+    const box = $("#guessOpts");
+    box.replaceChildren(
+      ...P.choices(p).map((name) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn guess-opt";
+        b.textContent = name;
+        b.addEventListener("click", () => {
+          box.querySelectorAll("button").forEach((x) => (x.disabled = true));
+          submitGuess(name);
+        });
+        return b;
+      })
+    );
+    box.hidden = false;
+  }
+
   function submitGuess(raw) {
     if (S.phase !== "guess") return;
+    $("#guessOpts").hidden = true;
     const text = String(raw || "").trim().slice(0, 60);
     if (S.mode === "multi") {
       mpSend({ t: "guess", round: MP.room.round, text });
@@ -1942,9 +1972,7 @@
     const p = S.people[S.idx];
     const pick = { person: p.id, guess: text, hint: S.hint, ...P.judge(p, text, S.hint) };
     S.picks.push(pick);
-    const seen = store.get("seenPeople", []);
-    seen.push(p.id);
-    store.set("seenPeople", seen.slice(-400));
+    SEEN_PEOPLE.add(p.id);
     updateScore();
     if (S.mode === "mix") {
       S.mixLog.push({ kind: "people", id: p.id, points: pick.points });
@@ -1959,7 +1987,7 @@
         pick,
         "Next person",
         () => {
-          const seenNow = new Set([...store.get("seenPeople", []), ...S.people.map((x) => x.id)]);
+          const seenNow = new Set([...SEEN_PEOPLE.ids(), ...S.people.map((x) => x.id)]);
           S.people.push(P.draw(Math.random, 1, seenNow, store.get("peopleLevel", "rising"))[0]);
           S.idx++;
           showPerson();
@@ -2573,7 +2601,7 @@
     const last2 = S.mixLog.slice(-2).map((x) => x.kind);
     if (S.cats.length > 1 && last2.length === 2 && last2.every((k) => k === kind)) kind = S.cats.find((k) => k !== kind);
     if (kind === "places") {
-      const p = E.drawPrompts(Math.random, 1, new Set([...store.get("seen", []), ...done("places")]))[0];
+      const p = E.drawPrompts(Math.random, 1, new Set([...SEEN_MAP.ids(), ...done("places")]))[0];
       S.prompts = [p];
       S.idx = 0;
       S.picks = [];
@@ -2583,7 +2611,7 @@
       showPrompt();
       $("#promptCount").textContent = `∞ Question ${n} · 🌍 country`;
     } else if (kind === "people") {
-      const person = P.draw(Math.random, 1, new Set([...store.get("seenPeople", []), ...done("people")]), store.get("peopleLevel", "rising"))[0];
+      const person = P.draw(Math.random, 1, new Set([...SEEN_PEOPLE.ids(), ...done("people")]), store.get("peopleLevel", "rising"))[0];
       S.people = [person];
       S.idx = 0;
       S.picks = [];
@@ -2823,6 +2851,7 @@
   });
   $("#passBtn").addEventListener("click", () => submitGuess(""));
   $("#hintBtn").addEventListener("click", useHint);
+  $("#optsBtn").addEventListener("click", showOptions);
 
   let resizeId = null;
   window.addEventListener("resize", () => {

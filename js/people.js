@@ -139,6 +139,26 @@
   }
   const photo = (p, w = 400) => (p.img ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(p.img)}?width=${w}` : null);
 
+  // Four names to choose from: the answer and three people of the same sex, a similar era and
+  // similar fame, so the options don't give it away. Shuffled.
+  function choices(p, rng = Math.random) {
+    const t = tierOf(p);
+    const ok = (q, span, sameTier) => q.id !== p.id && q.f === p.f && Math.abs(q.born.y - p.born.y) <= span && (!sameTier || Math.abs(tierOf(q) - t) <= 1) && key(q.name) !== key(p.name);
+    let pool = [];
+    for (const [span, same] of [[60, true], [150, true], [400, false], [1e5, false]]) {
+      pool = LIST.filter((q) => ok(q, span, same));
+      if (pool.length >= 3) break;
+    }
+    const out = [];
+    while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0].name);
+    const all = [p.name, ...out];
+    for (let i = all.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [all[i], all[j]] = [all[j], all[i]];
+    }
+    return all;
+  }
+
   function init(list) {
     LIST = list;
     BY_ID = Object.fromEntries(list.map((p) => [p.id, p]));
@@ -152,7 +172,7 @@
     return api;
   }
 
-  const api = { TIERS, LEVELS, tierOf, match, judge, draw, dateText, yearText, age, clue, hint, photo, init, norm, LIST: null, BY_ID: null };
+  const api = { TIERS, LEVELS, tierOf, match, judge, draw, choices, dateText, yearText, age, clue, hint, photo, init, norm, LIST: null, BY_ID: null };
   if (root.PEOPLE) init(root.PEOPLE);
   else if (typeof require !== "undefined" && typeof module !== "undefined") init(require("../data/people.js"));
   root.People = api;
