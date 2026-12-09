@@ -173,6 +173,10 @@ const addSet = (set) => {
 for (const s of [...CURATED, ...MORE, ...MORE2]) addSet(s);
 const dupIds = factSets.map((s) => s.id).filter((id, i, a) => a.indexOf(id) !== i);
 if (dupIds.length) throw new Error("duplicate set ids " + dupIds);
+// the same prompt written twice (even with different ids) is caught by a hash of its text (js/qbank.js)
+const QB = createRequire(import.meta.url)("../js/qbank.js");
+const textBank = QB.bank();
+for (const s of factSets) if (!textBank.add(s.text)) throw new Error(`${s.id}: the same prompt text is already in another set: "${s.text}"`);
 
 // Latitude lines, computed from the map outlines (then hand-corrected).
 const LINES = {

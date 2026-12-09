@@ -1,51 +1,69 @@
-// The shared engine behind Cricketle and Footble: a full-screen stage with a dot-matrix scene
-// on top and the quiz underneath. Each game brings its question bank (data/cricket.js,
-// data/football.js), its scene (js/cricket-scene.js, js/football-scene.js) and its rules
-// (how a right, wrong or slow answer turns into runs, wickets, goals and saves).
+// The shared engine behind Cricketle and Footble: a full-screen dot-matrix ground with the quiz
+// floating on it. Each game brings its question bank (data/cricket.js, data/football.js), its scene
+// and its rules (how a right, wrong or slow answer turns into runs, wickets, goals and saves; and
+// what an answer is worth at each moment, shown live on the clock).
 //
-// Questions are known by a hash of their text (js/qbank.js), so a player never gets the same
-// question twice until they've seen the whole pool, and a repeated question in the bank is
-// dropped as it loads.
+// Question kinds: written questions from the bank; "Who is this?" with a photo from Wikipedia; and
+// "Whose Wikipedia page is this?", the opening of a player's Wikipedia article with the name hidden.
+//
+// Questions are known by a hash of their text (js/qbank.js): repeats are dropped as the bank loads,
+// and a player never gets the same question twice until they've seen the whole pool.
 (function () {
   "use strict";
   const QB = window.QB;
 
   // ---------- dot matrix ----------
-  // Scenes draw ordinary shapes onto a small offscreen canvas (about 180 x 100 "virtual" units);
-  // present() then shows every lit pixel of it as a round dot on the real canvas.
+  // Scenes draw ordinary shapes onto a small offscreen canvas in "virtual" units (180 x 100);
+  // present() shows every lit pixel as a round dot. The virtual scene is fitted into the part of the
+  // screen the quiz card doesn't cover, and glides smoothly when that space changes.
   function DotStage(canvas, opts = {}) {
     const VW = opts.vw || 180, VH = opts.vh || 100;
     const buf = document.createElement("canvas");
     const b = buf.getContext("2d", { willReadFrequently: true });
     const out = canvas.getContext("2d");
-    const st = { VW, VH, ctx: b, cols: VW, rows: VH, cell: 4, scale: 1, ox: 0, oy: 0, bg: opts.bg || "#05070d", off: opts.off || "rgba(255,255,255,0.035)" };
+    const st = { VW, VH, ctx: b, cols: VW, rows: VH, cell: 4, bg: opts.bg || "#05070d", off: opts.off || "rgba(255,255,255,0.035)", top: 0, bottom: 0 };
+    let cur = null, target = null;
+    function fit() {
+      const topR = (st.top * st.dpr) / st.cell, botR = (st.bottom * st.dpr) / st.cell;
+      const availH = Math.max(st.rows * 0.34, st.rows - topR - botR);
+      const scale = Math.min(st.cols / VW, (availH / VH) * 1.1);
+      const ox = (st.cols - VW * scale) / 2;
+      const oy = topR + (availH - VH * scale) / 2;
+      target = { scale, ox, oy };
+      if (!cur) cur = { ...target };
+    }
     function resize() {
       const r = canvas.getBoundingClientRect();
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.max(1, Math.round(r.width * dpr));
-      canvas.height = Math.max(1, Math.round(r.height * dpr));
-      // dot size: about 5-6 css px on desktop, smaller on phones
-      const cssCell = r.width < 520 ? 3.6 : r.width < 900 ? 4.6 : 5.6;
-      st.cell = cssCell * dpr;
+      st.dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.max(1, Math.round(r.width * st.dpr));
+      canvas.height = Math.max(1, Math.round(r.height * st.dpr));
+      const cssCell = r.width < 520 ? 3.4 : r.width < 900 ? 4.4 : 5.2;
+      st.cell = cssCell * st.dpr;
       st.cols = Math.max(40, Math.floor(canvas.width / st.cell));
       st.rows = Math.max(30, Math.floor(canvas.height / st.cell));
       buf.width = st.cols;
       buf.height = st.rows;
-      // fit the virtual scene inside, centred, keeping its shape (crop a little if very wide)
-      st.scale = Math.min(st.cols / VW, (st.rows / VH) * 1.12);
-      st.ox = (st.cols - VW * st.scale) / 2;
-      st.oy = (st.rows - VH * st.scale) / 2;
-      // the part of the virtual scene that's actually visible (wider than 0-180 on wide screens)
-      st.x0 = -st.ox / st.scale - 2;
-      st.x1 = (st.cols - st.ox) / st.scale + 2;
-      st.y0 = -st.oy / st.scale - 2;
-      st.y1 = (st.rows - st.oy) / st.scale + 2;
+      cur = null;
+      fit();
     }
-    function begin() {
+    function insets(top, bottom) {
+      st.top = top;
+      st.bottom = bottom;
+      fit();
+    }
+    function begin(dt = 0) {
+      const k = 1 - Math.exp(-dt * 5);
+      for (const key of ["scale", "ox", "oy"]) cur[key] += (target[key] - cur[key]) * k;
+      st.scale = cur.scale;
+      // the part of the virtual scene that's on screen (it's wider than 0-180 on wide screens)
+      st.x0 = -cur.ox / cur.scale - 2;
+      st.x1 = (st.cols - cur.ox) / cur.scale + 2;
+      st.y0 = -cur.oy / cur.scale - 2;
+      st.y1 = (st.rows - cur.oy) / cur.scale + 2;
       b.setTransform(1, 0, 0, 1, 0, 0);
       b.clearRect(0, 0, st.cols, st.rows);
-      b.setTransform(st.scale, 0, 0, st.scale, st.ox, st.oy);
-      b.imageSmoothingEnabled = false;
+      b.setTransform(cur.scale, 0, 0, cur.scale, cur.ox, cur.oy);
+      b.globalAlpha = 1;
       return b;
     }
     function present() {
@@ -56,7 +74,7 @@
       const ox = (canvas.width - cols * cell) / 2, oy = (canvas.height - rows * cell) / 2;
       const rad = cell * 0.42;
       out.fillStyle = st.off;
-      for (let y = 0; y < rows; y += 1) for (let x = (y & 1); x < cols; x += 2) out.fillRect(ox + x * cell + cell / 2 - 0.6, oy + y * cell + cell / 2 - 0.6, 1.2, 1.2);
+      for (let y = 0; y < rows; y++) for (let x = y & 1; x < cols; x += 2) out.fillRect(ox + x * cell + cell / 2 - 0.6, oy + y * cell + cell / 2 - 0.6, 1.2, 1.2);
       let last = "";
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
@@ -74,9 +92,7 @@
         }
       }
     }
-    st.resize = resize;
-    st.begin = begin;
-    st.present = present;
+    Object.assign(st, { resize, begin, present, insets });
     resize();
     return st;
   }
@@ -111,33 +127,45 @@
       } catch {}
     },
   });
+  const sentences = (text, n) => {
+    const parts = String(text || "").replace(/\s*\([^()]*\)/g, "").match(/[^.!?]+[.!?]+(\s|$)/g) || [String(text || "")];
+    return parts.slice(0, n).join("").replace(/\s+/g, " ").trim();
+  };
+  const wikiLink = (title) => `https://en.wikipedia.org/wiki/${encodeURIComponent(String(title).replace(/ /g, "_"))}`;
+  const wikiSearch = (q) => `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}`;
 
-  // Wikipedia photo and one-line summary for "Who is this?" questions (cached)
-  const PHOTO = new Map();
-  function photoOf(title) {
-    if (PHOTO.has(title)) return PHOTO.get(title);
+  // Wikipedia summary for a player: photo, the opening of the article (cached)
+  const WIKI = new Map();
+  function wiki(title) {
+    if (WIKI.has(title)) return WIKI.get(title);
     const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const t = setTimeout(() => ctl && ctl.abort(), 7000);
     const p = fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`, ctl ? { signal: ctl.signal } : {})
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         clearTimeout(t);
-        const src = j && (j.thumbnail || j.originalimage) && (j.thumbnail || j.originalimage).source;
-        if (!src) return null;
-        const ex = String(j.extract || "");
-        const m = /^.*?[.!?](\s|$)/.exec(ex);
-        const extract = (m ? m[0] : ex).trim();
+        if (!j) return null;
+        const img = j.thumbnail || j.originalimage;
+        const info = { src: img && img.source, extract: String(j.extract || ""), url: (j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page) || wikiLink(title) };
+        if (!info.src) return info;
         return new Promise((res) => {
-          const img = new Image();
-          img.onload = () => res({ src, extract, url: j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page });
-          img.onerror = () => res(null);
-          img.src = src;
+          const im = new Image();
+          im.onload = () => res(info);
+          im.onerror = () => res({ ...info, src: null });
+          im.src = info.src;
         });
       })
       .catch(() => null);
-    PHOTO.set(title, p);
-    p.then((v) => v || PHOTO.delete(title));
+    WIKI.set(title, p);
+    p.then((v) => v || WIKI.delete(title));
     return p;
+  }
+  // hide a name in a Wikipedia extract: every word of it, and the parts in brackets
+  function redact(text, name, title) {
+    const words = new Set([...String(name).split(/[\s-]+/), ...String(title).replace(/\(.*?\)/g, "").split(/[\s-]+/)].map((w) => w.replace(/[^\p{L}'.]/gu, "")).filter((w) => w.length > 1));
+    let out = sentences(text, 3);
+    for (const w of words) out = out.replace(new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "giu"), "$1▢▢▢");
+    return out.replace(/(▢▢▢\s*){2,}/g, "▢▢▢ ");
   }
 
   // ---------- the game ----------
@@ -145,7 +173,7 @@
     const root = document.getElementById(cfg.id);
     if (!root || !cfg.data) return null;
     const S = store(cfg.id);
-    const SEEN = QB.seen(cfg.id + ".seenQ", 4000);
+    const SEEN = QB.seen(cfg.id + ".seenQ", 5000);
 
     // the bank: every question hashed once; repeats are dropped as they're added
     const bank = QB.bank();
@@ -154,26 +182,30 @@
       const id = bank.add(q);
       if (id) QS.push({ id, cat, diff, q, opts, why });
     }
-    const PHOTOS = cfg.data.photos || [];
-    for (const [title, name, diff] of PHOTOS) {
-      const id = bank.add("photo " + title);
-      if (id) QS.push({ id, cat: "photo", diff, photo: title, name, q: "Who is this?" });
+    const PEOPLE = cfg.data.photos || [];
+    for (const [title, name, diff] of PEOPLE) {
+      const a = bank.add("photo " + title);
+      if (a) QS.push({ id: a, cat: "photo", diff, wiki: title, name, kind: "photo", q: "Who is this?" });
+      const b = bank.add("clue " + title);
+      if (b) QS.push({ id: b, cat: "wiki", diff: Math.min(3, diff + 1), wiki: title, name, kind: "clue", q: "Whose Wikipedia page is this?" });
     }
 
     // ---------- stage ----------
     root.classList.add("sq", "sq-" + cfg.id);
     root.innerHTML = `
+      <div class="sq-stage"><canvas aria-hidden="true"></canvas></div>
       <header class="sq-top">
-        <span class="sq-brand"><i aria-hidden="true">${cfg.icon}</i>${cfg.title}</span>
+        <span class="sq-brand"><i aria-hidden="true">${cfg.icon}</i><b>${cfg.title}</b></span>
         <span class="sq-meta" data-meta></span>
         <span class="sq-score" data-score></span>
         <button class="sq-x" type="button" data-exit title="Back to Avdle">✕ <span>Exit</span></button>
       </header>
-      <div class="sq-stage"><canvas aria-hidden="true"></canvas><div class="sq-call" data-call aria-live="polite"></div></div>
+      <div class="sq-call" data-call aria-live="polite"></div>
       <div class="sq-panel" data-panel></div>`;
     const $ = (s) => root.querySelector(s);
     const canvas = $("canvas");
     const panel = $("[data-panel]");
+    const top = $(".sq-top");
     const dots = DotStage(canvas, cfg.stage || {});
     const scene = cfg.scene(dots);
     let raf = 0, lastT = 0;
@@ -181,10 +213,23 @@
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (t - (lastT || t)) / 1000);
       lastT = t;
+      dots.begin(dt);
       scene.draw(dt);
       dots.present();
     }
-    const onResize = () => dots.resize();
+    // keep the scene in the space above the card
+    const measure = () => {
+      const h = root.clientHeight || 1;
+      const card = panel.firstElementChild;
+      const ch = card ? Math.min(card.getBoundingClientRect().height + 16, h * 0.66) : 0;
+      dots.insets(top.getBoundingClientRect().height, ch);
+    };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro) ro.observe(panel);
+    const onResize = () => {
+      dots.resize();
+      measure();
+    };
 
     // ---------- game state ----------
     let G = null;
@@ -200,14 +245,18 @@
       $("[data-meta]").textContent = G ? cfg.rules.meta(G.st) : "";
       $("[data-score]").textContent = G ? cfg.rules.score(G.st) : "";
     }
+    function setPanel(node) {
+      panel.replaceChildren(node);
+      panel.scrollTop = 0;
+      requestAnimationFrame(measure);
+    }
 
-    function drawQ() {
+    function drawQ(skipWiki) {
       const cats = G.cats;
-      const inCat = (q) => !cats.length || cats.includes(q.cat);
+      const inCat = (q) => (!cats.length || cats.includes(q.cat)) && !(skipWiki && q.wiki);
       let pool = QS.filter((q) => inCat(q) && !G.used.has(q.id));
       let fresh = pool.filter((q) => !SEEN.has(q.id));
       if (!fresh.length) {
-        // seen every one of these: start this pool over
         const ids = new Set(pool.map((q) => q.id));
         SEEN.forget((id) => ids.has(id));
         fresh = pool;
@@ -216,6 +265,7 @@
         G.used.clear();
         fresh = QS.filter(inCat);
       }
+      if (!fresh.length) fresh = QS.filter((q) => !q.wiki);
       // gets harder as the game goes on
       const want = cfg.rules.difficulty(G.st);
       const near = fresh.filter((q) => Math.abs(q.diff - want) < 1);
@@ -224,20 +274,20 @@
       return q;
     }
     function optionsFor(q) {
-      if (!q.photo) return shuffle(q.opts.map((o, i) => ({ text: o, right: i === 0 })));
-      const others = shuffle(PHOTOS.map((p) => p[1]).filter((n) => n !== q.name));
-      return shuffle([{ text: q.name, right: true }, ...[...new Set(others)].slice(0, 3).map((t) => ({ text: t, right: false }))]);
+      if (!q.wiki) return shuffle(q.opts.map((o, i) => ({ text: o, right: i === 0 })));
+      const others = shuffle([...new Set(PEOPLE.map((p) => p[1]).filter((n) => n !== q.name))]);
+      return shuffle([{ text: q.name, right: true }, ...others.slice(0, 3).map((t) => ({ text: t, right: false }))]);
     }
 
     // ---------- screens ----------
     function showStart() {
       G = null;
+      token++;
       header();
       call("");
       scene.setup && scene.setup(null);
       const best = S.get("best", null);
-      panel.replaceChildren();
-      const box = el("div", "sq-start");
+      const box = el("div", "sq-card sq-start");
       box.append(el("h2", "sq-h", cfg.title));
       box.append(el("p", "sq-lede", cfg.lede));
       const catWrap = el("div", "sq-group");
@@ -246,7 +296,7 @@
       const chosen = new Set(S.get("cats", []));
       const counts = {};
       for (const q of QS) counts[q.cat] = (counts[q.cat] || 0) + 1;
-      const allBtn = el("button", "sq-chip", `Everything (${QS.length})`);
+      const allBtn = el("button", "sq-chip", `Everything · ${QS.length}`);
       allBtn.type = "button";
       const catBtns = [];
       const sync = () => {
@@ -260,7 +310,7 @@
       chips.append(allBtn);
       for (const [k, label] of cfg.cats) {
         if (!counts[k]) continue;
-        const b = el("button", "sq-chip", `${label} (${counts[k]})`);
+        const b = el("button", "sq-chip", `${label} · ${counts[k]}`);
         b.type = "button";
         b.addEventListener("click", () => {
           chosen.has(k) ? chosen.delete(k) : chosen.add(k);
@@ -291,8 +341,11 @@
       fmtWrap.append(fmts);
       box.append(fmtWrap);
 
-      const how = el("ul", "sq-how");
-      for (const line of cfg.how) how.append(el("li", null, line));
+      const how = el("details", "sq-how");
+      how.append(el("summary", null, cfg.howTitle || "How scoring works"));
+      const ul = el("ul");
+      for (const line of cfg.how) ul.append(el("li", null, line));
+      how.append(ul);
       box.append(how);
       if (best) box.append(el("p", "sq-best", `Your best: ${best}`));
       const go = el("button", "sq-btn primary", cfg.goLabel);
@@ -303,7 +356,7 @@
         start(cfg.rules.formats.find((f) => f.key === fmt) || cfg.rules.formats[0], [...chosen]);
       });
       box.append(go);
-      panel.append(box);
+      setPanel(box);
     }
 
     function start(format, cats) {
@@ -317,50 +370,61 @@
       header();
       call("");
       let q = drawQ();
-      let photo = null;
-      panel.replaceChildren(el("div", "sq-loading", cfg.loading));
-      if (q.photo) {
-        photo = await photoOf(q.photo);
+      let info = null;
+      setPanel(el("div", "sq-card sq-loading", cfg.loading));
+      // photo and Wikipedia-clue questions need the article; if it can't be had, ask something else
+      for (let tries = 0; q.wiki && tries < 3; tries++) {
+        info = await wiki(q.wiki);
         if (my !== token) return;
-        // no photo (offline, or none on Wikipedia): ask something else
-        for (let tries = 0; !photo && tries < 3; tries++) {
-          q = drawQ();
-          if (!q.photo) break;
-          photo = await photoOf(q.photo);
-          if (my !== token) return;
-        }
-        if (q.photo && !photo) {
-          const textQs = QS.filter((x) => !x.photo && !G.used.has(x.id));
-          q = pick(textQs.length ? textQs : QS.filter((x) => !x.photo));
-          G.used.add(q.id);
-        }
+        const ok = info && (q.kind === "photo" ? info.src : info.extract.length > 80);
+        if (ok) break;
+        info = null;
+        q = drawQ(tries === 2);
       }
-      // fetch the next photo early so it's ready
-      const peek = QS.find((x) => x.photo && !G.used.has(x.id) && !SEEN.has(x.id));
-      if (peek) photoOf(peek.photo);
+      if (q.wiki && !info) q = drawQ(true);
+      // fetch the next player's page early so it's ready
+      const peek = QS.find((x) => x.wiki && !G.used.has(x.id) && !SEEN.has(x.id) && (!G.cats.length || G.cats.includes(x.cat)));
+      if (peek) wiki(peek.wiki);
       scene.setup && scene.setup(G.st, q);
-      ask(q, photo, my);
+      ask(q, info, my);
     }
 
-    function ask(q, photo, my) {
+    function ask(q, info, my) {
       const opts = optionsFor(q);
-      panel.replaceChildren();
-      const card = el("div", "sq-card");
-      const tag = el("div", "sq-tag", `${cfg.rules.label(G.st)} · ${(cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1]} · ${"●".repeat(q.diff)}${"○".repeat(3 - q.diff)}`);
+      const card = el("div", "sq-card sq-ask");
+      const catName = (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
+      const tag = el("div", "sq-tag");
+      tag.append(el("span", null, cfg.rules.label(G.st)), el("span", null, catName), el("span", "sq-diff", "●".repeat(q.diff) + "○".repeat(3 - q.diff)));
       card.append(tag);
-      if (photo) {
+      if (q.kind === "photo" && info) {
         const fig = el("figure", "sq-photo");
         const img = el("img");
-        img.src = photo.src;
+        img.src = info.src;
         img.alt = "A photo of the person to name";
         fig.append(img);
         card.append(fig);
       }
       card.append(el("h3", "sq-q", q.q));
+      if (q.kind === "clue" && info) card.append(el("blockquote", "sq-clue", redact(info.extract, q.name, q.wiki)));
+      // the clock, with what an answer is worth right now
+      const clock = el("div", "sq-clock");
       const bar = el("div", "sq-timer");
       const fill = el("i");
       bar.append(fill);
-      card.append(bar);
+      // zones: what an answer scores in each stretch of the clock (the bar drains right to left)
+      const zones = el("div", "sq-zones");
+      for (const [from, to, label] of cfg.rules.zones(q.diff)) {
+        const z = el("span", "sq-zone", label);
+        const a = Math.min(TIME, from), b2 = Math.min(TIME, to);
+        if (b2 <= a) continue;
+        z.style.left = `${(1 - b2 / TIME) * 100}%`;
+        z.style.width = `${((b2 - a) / TIME) * 100}%`;
+        zones.append(z);
+      }
+      bar.append(zones);
+      const worth = el("span", "sq-worth");
+      clock.append(bar, worth);
+      card.append(clock);
       const grid = el("div", "sq-opts");
       const btns = opts.map((o, i) => {
         const b = el("button", "sq-opt");
@@ -373,21 +437,28 @@
       card.append(grid);
       const after = el("div", "sq-after");
       card.append(after);
-      panel.append(card);
-      panel.scrollTop = 0;
+      setPanel(card);
 
       const t0 = performance.now();
-      let done = false;
+      let done = false, lastWorth = "";
       const tick = () => {
         if (done || my !== token) return;
-        const left = Math.max(0, TIME - (performance.now() - t0) / 1000);
+        const secs = (performance.now() - t0) / 1000;
+        const left = Math.max(0, TIME - secs);
         fill.style.transform = `scaleX(${left / TIME})`;
         bar.classList.toggle("low", left < 5);
+        const w = cfg.rules.worth(secs, q.diff);
+        if (w.label !== lastWorth) {
+          lastWorth = w.label;
+          worth.textContent = w.label;
+          worth.className = "sq-worth " + (w.cls || "");
+        }
         if (left <= 0) return answer(-1);
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
       const onKey = (e) => {
+        if (e.target && /input|textarea/i.test(e.target.tagName)) return;
         const k = "abcd".indexOf(String(e.key).toLowerCase());
         const n = "1234".indexOf(e.key);
         const i = k >= 0 ? k : n;
@@ -406,25 +477,34 @@
           b.disabled = true;
           if (opts[j].right) b.classList.add("right");
           else if (j === i) b.classList.add("wrong");
+          else b.classList.add("dim");
         });
         SEEN.add(q.id);
         const res = { right, timeout, speed: Math.max(0, 1 - secs / TIME), secs, diff: q.diff };
         const out = cfg.rules.resolve(G.st, res);
-        G.log.push({ q, res, out, pickText: timeout ? "(no answer)" : opts[i].text, answer: q.photo ? q.name : q.opts[0] });
+        const answerText = q.wiki ? q.name : q.opts[0];
+        G.log.push({ q, res, out, pickText: timeout ? "(no answer)" : opts[i].text, answer: answerText });
         header();
-        bar.hidden = true;
-        // the explanation
-        const verdict = el("p", "sq-verdict " + (right ? "good" : "bad"), out.text);
-        after.append(verdict);
-        const why = q.photo ? `That's ${q.name}.${photo && photo.extract ? " " + photo.extract : ""}` : q.why;
+        clock.hidden = true;
+        if (q.kind === "clue") card.querySelector(".sq-clue")?.remove();
+        // the result, why it scored what it did, and the facts
+        after.append(el("p", "sq-verdict " + (right ? "good" : "bad"), out.text));
+        if (out.reason) after.append(el("p", "sq-reason", out.reason));
+        const why = q.wiki ? `That's ${q.name}. ${info ? sentences(info.extract, 2) : ""}` : q.why;
         after.append(el("p", "sq-why", why));
+        const more = el("a", "sq-more", q.wiki ? `More about ${q.name} on Wikipedia ↗` : `Look up "${answerText}" on Wikipedia ↗`);
+        more.href = q.wiki ? (info && info.url) || wikiLink(q.wiki) : wikiSearch(answerText);
+        more.target = "_blank";
+        more.rel = "noopener";
+        after.append(more);
         const nextBtn = el("button", "sq-btn primary", cfg.rules.over(G.st) ? "See the scorecard" : cfg.nextLabel);
         nextBtn.type = "button";
         nextBtn.disabled = true;
         nextBtn.addEventListener("click", () => next());
         after.append(nextBtn);
-        after.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        // the scene plays the moment, then the big call
+        requestAnimationFrame(measure);
+        // shrink the card to the result while the moment plays out
+        card.classList.add("answered");
         await scene.play(out.scene);
         if (my !== token) return;
         call(out.call, out.kind);
@@ -445,8 +525,7 @@
       header();
       call(sum.call, "end");
       scene.setup && scene.setup(null);
-      panel.replaceChildren();
-      const box = el("div", "sq-end");
+      const box = el("div", "sq-card sq-end");
       box.append(el("h2", "sq-h", sum.title));
       box.append(el("p", "sq-big", sum.big));
       box.append(el("p", "sq-lede", sum.line + (isBest ? " A new personal best!" : "")));
@@ -456,22 +535,22 @@
       const list = el("ol", "sq-review");
       for (const l of G.log) {
         const li = el("li", l.res.right ? "good" : "bad");
-        li.append(el("span", "sq-rq", l.q.photo ? `Who is this? (${l.q.name})` : l.q.q));
-        li.append(el("span", "sq-ra", l.res.right ? `✓ ${l.answer}` : `✗ ${l.pickText} · answer: ${l.answer}`));
+        li.append(el("span", "sq-rq", l.q.wiki ? `${l.q.q} (${l.q.name})` : l.q.q));
+        li.append(el("span", "sq-ra", l.res.right ? `✓ ${l.answer} · ${l.out.chipText || l.out.chip}` : `✗ ${l.pickText} · answer: ${l.answer}`));
         list.append(li);
       }
       box.append(list);
       const again = el("button", "sq-btn primary", "Play again");
       again.type = "button";
-      again.addEventListener("click", () => start(G.format, G.cats));
+      const fmt = G.format, cats = G.cats;
+      again.addEventListener("click", () => start(fmt, cats));
       const menu = el("button", "sq-btn", "Change the rules");
       menu.type = "button";
       menu.addEventListener("click", showStart);
       const row = el("div", "sq-row");
       row.append(again, menu);
       box.append(row);
-      panel.append(box);
-      panel.scrollTop = 0;
+      setPanel(box);
     }
 
     // ---------- open / close ----------
@@ -484,6 +563,7 @@
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(loop);
       showStart();
+      requestAnimationFrame(measure);
     }
     function close() {
       if (G && !cfg.rules.over(G.st) && G.log.length && !confirm(`Leave ${cfg.title}? This game will end.`)) return;
@@ -506,5 +586,5 @@
     return { open, close, count: QS.length };
   }
 
-  window.SportsQuiz = { create, DotStage, pick, shuffle };
+  window.SportsQuiz = { create, DotStage, pick, shuffle, redact };
 })();

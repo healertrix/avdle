@@ -59,14 +59,20 @@ Its own section, with its own screen and its own war rooms. Open it from the big
 
 ## Cricketle and Footble
 
-Two sports quizzes on a dot-matrix stage, built by `js/sportsquiz.js` (the shared engine), `js/cricketle.js` and `js/footble.js`. Questions are in `data/cricket.js` and `data/football.js`: `[category, difficulty 1-3, question, [4 options, right one first], solution]`, plus a `photos` list of `[Wikipedia article, name, difficulty]` for "Who is this?" questions (the photo and a one-line summary come from Wikipedia; three other names from the list are the wrong options). Pick categories (IPL, World Cups, records, crests, who-played-where, India...) and a format before you start.
+Two sports quizzes on a full-screen dot-matrix ground, with the question card floating on the grass. Built by `js/sportsquiz.js` (the shared engine), `js/cricketle.js` and `js/footble.js`.
 
-- **Cricketle** is an innings: each question is a ball. A right answer scores runs, and the faster you answer (and the harder the question) the bigger the hit, from a nudged single to a six. Every result has several different shots, grounded or lofted (a cover drive, a square cut, a paddle sweep, a helicopter shot, a scoop...), with a little field map showing where it went. A wrong answer is a wicket (bowled, caught, lbw, stumped or caught behind); no answer is a dot ball. 2 overs, 5 overs, all out, or one life.
-- **Footble** puts you in front of goal, first person: a penalty, a free kick over a wall, one-on-one, a volley, a header from a corner, a long-range shot or a tight angle. A right answer scores in a way that fits the chance (a Panenka, a curler, a chip over the keeper...); a wrong one is saved, hits the post, goes over or into the wall. 10 or 20 chances, a penalty shoot-out, or sudden death.
+- **Cricketle** is an innings seen from behind the stumps (the wicketkeeper's view). Each question is a ball. A right answer scores by speed: under 4 s is a six, under 8 s a four, under 11 s three, under 15 s two, after that one; harder questions add 1.5 s to every window per level. The clock shows those zones and what you'd score right now, and the result says why ("answered in 6.2 s on a ●●○ question: four; under 5.5 s would have been a six"). Every result has several real shots, grounded or lofted (drives, cuts, pulls, sweeps, scoops, the helicopter), with a little field map; the umpire signals sixes, fours and outs. A wrong answer is a wicket (bowled, caught, lbw, stumped, caught behind); no answer is a dot ball.
+- **Footble** puts you in front of goal, first person: a penalty, a free kick over a wall, one-on-one, a volley, a header, long range or a tight angle. A right answer is a goal, and speed decides how good: a worldie (3 points, under 5 s), clinical (2, under 11 s) or scrappy (1). A wrong answer is saved, hits the post, goes over or into the wall.
+- Question kinds: written questions; "Who is this?" with the player's photo from Wikipedia; and "Whose Wikipedia page is this?", the opening of the article with the name hidden. After each answer you get the explanation, the opening of the player's Wikipedia article, and a link to read more.
 
-## Question ids
+## Adding questions
 
-Every quiz knows its questions by a stable hash of the text (`js/qbank.js`, FNV-1a). When a bank loads, a repeated question is dropped with one Set lookup, and what you've been asked is kept as a Set in your browser, so you never get the same question twice until you've seen the whole pool. Map prompts, people and Warpath moments use their own stable ids the same way. `npm test` checks every bank for duplicates and leftover drafts and plays every Cricketle and Footble outcome through the scenes.
+Every bank is keyed by a hash of the question text (`js/qbank.js`, FNV-1a), so adding is just appending: a repeated question is dropped when the bank loads (one Set lookup), and `npm test` names any duplicate so you can delete it. What a player has seen is kept as a Set of those ids in their browser, so new questions show up first and nothing repeats until the whole pool is used.
+
+- **Cricketle / Footble:** add a line to `data/cricket-more.js` / `data/football-more.js` (or a new file listed in `index.html` and `tools/check-sports.mjs`): `[category, difficulty 1-3, question, [right answer, 3 wrong ones], explanation]`. Add a player with `[Wikipedia article title, name, difficulty]` to `photos`: that gives both a photo question and a Wikipedia-clue question.
+- **Crorepati:** append to a tier in a `data/kbc-more*.js` file (and list a new file in `index.html`): `[question, [4 options], index of the right one, solution]`.
+- **Map:** add a set to `tools/facts-more2.mjs`, then `npm run build`. The build stops on a repeated id or repeated prompt text.
+- Then run `npm test`: it checks shapes, duplicates and leftover drafts, and plays every Cricketle and Footble outcome through the scenes.
 
 ## Put it online (Cloudflare Tunnel)
 

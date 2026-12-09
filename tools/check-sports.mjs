@@ -26,7 +26,7 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-for (const f of ["js/qbank.js", "data/cricket.js", "data/football.js", "js/cricketle.js", "js/footble.js"]) vm.runInContext(read(f), sandbox, { filename: f });
+for (const f of ["js/qbank.js", "data/cricket.js", "data/football.js", "data/cricket-more.js", "data/football-more.js", "js/cricketle.js", "js/footble.js"]) vm.runInContext(read(f), sandbox, { filename: f });
 
 for (const [name, data, cats] of [
   ["cricket", sandbox.CRICKET_DATA, games[0].cats],
@@ -103,6 +103,15 @@ try {
 } catch (e) {
   problems.push("footble scene crashed: " + e.stack);
 }
+// the clock zones and live worth for every difficulty
+for (const g of games)
+  for (const d of [1, 2, 3]) {
+    const z = g.rules.zones(d);
+    if (z[0][0] !== 0 || z.some((x, i) => i && x[0] !== z[i - 1][1])) problems.push(`${g.id}: clock zones don't join up for difficulty ${d}`);
+    for (const s of [0, 3, 7, 12, 19]) if (!g.rules.worth(s, d).label) problems.push(`${g.id}: no worth label at ${s}s`);
+  }
+const runsFor = sandbox.CricketScene.runsFor;
+if (runsFor(2, 1) !== 6 || runsFor(5, 1) !== 4 || runsFor(9, 1) !== 3 || runsFor(13, 1) !== 2 || runsFor(18, 1) !== 1 || runsFor(5, 3) !== 6) problems.push("cricketle: run windows are off");
 // cricket rules: a whole innings resolves to a sensible scorecard
 const cr = games[0].rules;
 const st = cr.newState(cr.formats[0]);

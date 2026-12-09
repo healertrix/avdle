@@ -314,7 +314,6 @@
       clock += dt;
       cheer = Math.max(0, cheer - dt * 0.5);
       if (!layout) layout = makeLayout("penalty");
-      dots.begin();
       const t = A ? (A.t += dt) : -1;
       const p = A && A.p;
       // a gentle head-bob as you run up
@@ -430,45 +429,79 @@
     { key: "pens", label: "Penalty shoot-out (10 kicks)", n: 10, lives: Infinity },
     { key: "sudden", label: "Sudden death: one miss and it's over", n: Infinity, lives: 1 },
   ];
+  // Answer inside the first window for a worldie (3 points), the second for a clinical finish
+  // (2 points), after that a scrappy goal (1 point). Harder questions stretch each window by 1.5 s a level.
+  const WINDOWS = [5, 11];
+  const TIERS = [
+    { name: "worldie", word: "a worldie", pts: 3 },
+    { name: "clinical", word: "a clinical finish", pts: 2 },
+    { name: "scrappy", word: "a scrappy goal", pts: 1 },
+  ];
+  const windows = (diff) => WINDOWS.map((w) => w + (diff - 1) * 1.5);
+  const tierFor = (secs, diff) => {
+    const i = windows(diff).findIndex((x) => secs < x);
+    return i < 0 ? 2 : i;
+  };
   const rules = {
     formats: FORMATS,
-    newState: (f) => ({ f, goals: 0, shots: 0, misses: 0, streak: 0, best: 0, scn: null }),
+    newState: (f) => ({ f, goals: 0, pts: 0, shots: 0, misses: 0, streak: 0, best: 0, worldies: 0, scn: null }),
     over: (s) => s.shots >= s.f.n || s.misses >= s.f.lives,
-    label: (s) => `Chance ${s.shots + 1}${s.f.n === Infinity ? "" : " of " + s.f.n} · ${SCENARIOS[s.scn || "penalty"].name}`,
-    meta: (s) => (s.f.n === Infinity ? `Chance ${s.shots + (rules.over(s) ? 0 : 1)}` : `Chance ${Math.min(s.f.n, s.shots + (rules.over(s) ? 0 : 1))} / ${s.f.n}`),
-    score: (s) => `⚽ ${s.goals}`,
+    label: (s) => `Chance ${s.shots + 1}${s.f.n === Infinity ? "" : "/" + s.f.n} · ${SCENARIOS[s.scn || "penalty"].name}`,
+    meta: (s) => (s.f.n === Infinity ? `Chance ${s.shots + (rules.over(s) ? 0 : 1)}` : `Chance ${Math.min(s.f.n, s.shots + (rules.over(s) ? 0 : 1))}/${s.f.n}`),
+    score: (s) => `⚽ ${s.goals} · ${s.pts} pts`,
     difficulty: (s) => 1 + Math.min(2, s.shots / 6),
+    worth: (secs, diff) => {
+      const t = TIERS[tierFor(secs, diff)];
+      return { label: `Right now: ${t.name} (${t.pts})`, cls: t.pts === 3 ? "w6" : t.pts === 2 ? "w4" : "" };
+    },
+    zones: (diff) => {
+      const w = [0, ...windows(diff), 20];
+      return TIERS.map((t, i) => [w[i], w[i + 1], `${t.name} ${t.pts}`]);
+    },
     resolve(s, res) {
       const sc = SCENARIOS[s.scn || "penalty"];
       s.shots++;
       if (res.timeout) {
         s.misses++;
         s.streak = 0;
-        return { kind: "miss", chip: "✕", text: "Too slow! A defender slides in and blocks it.", call: "Blocked", scene: { type: "slow" } };
+        return { kind: "miss", chip: "✕", chipText: "blocked", text: "Too slow! A defender slides in and blocks it.", call: "Blocked", scene: { type: "slow" } };
       }
       if (!res.right) {
         s.misses++;
         s.streak = 0;
         const [how, text] = pick(sc.misses);
-        return { kind: "miss", chip: "✕", text, call: how === "saved" ? "Saved!" : how === "post" ? "Off the post!" : how === "wall" ? "Blocked!" : "Missed!", scene: { type: "miss", how } };
+        return { kind: "miss", chip: "✕", chipText: how, text, call: how === "saved" ? "Saved!" : how === "post" ? "Off the post!" : how === "wall" ? "Blocked!" : "Missed!", scene: { type: "miss", how } };
       }
+      const ti = tierFor(res.secs, res.diff), tier = TIERS[ti];
       s.goals++;
+      s.pts += tier.pts;
       s.streak++;
+      if (ti === 0) s.worldies++;
       s.best = Math.max(s.best, s.streak);
-      // quick answers get the spectacular finishes; slower ones are tidier
+      // worldies get the spectacular finishes, scrappy goals the tidy ones
       const opts = sc.goals;
-      const style = res.speed > 0.55 ? opts[Math.floor(Math.random() * Math.min(opts.length, 2))] : pick(opts);
-      return { kind: "goal", chip: "⚽", text: `${style[0]} Answered in ${res.secs.toFixed(1)} s.`, call: s.streak >= 3 ? `GOAL! ${s.streak} in a row` : "GOAL!", scene: { type: "goal", style } };
+      const style = ti === 0 ? opts[Math.floor(Math.random() * Math.min(2, opts.length))] : ti === 1 ? pick(opts) : opts[opts.length - 1];
+      const w = windows(res.diff);
+      const better = ti > 0 ? ` Under ${w[ti - 1]} s would have been ${TIERS[ti - 1].word} (${TIERS[ti - 1].pts} points).` : "";
+      return {
+        kind: "goal",
+        chip: "⚽",
+        chipText: `${tier.name}, ${tier.pts} pts`,
+        text: style[0],
+        reason: `Answered in ${res.secs.toFixed(1)} s on a ${"●".repeat(res.diff)}${"○".repeat(3 - res.diff)} question: ${tier.word}, ${tier.pts} point${tier.pts > 1 ? "s" : ""}.${better}`,
+        call: s.streak >= 3 ? `GOAL! ${s.streak} in a row` : ti === 0 ? "WHAT A GOAL!" : "GOAL!",
+        scene: { type: "goal", style },
+      };
     },
     summary(s) {
       const pct = s.shots ? Math.round((s.goals / s.shots) * 100) : 0;
       const hat = s.goals >= 3 ? ` That's ${s.goals >= 6 ? "a double hat-trick" : "a hat-trick"} and more.` : "";
       return {
         title: s.f.lives === 1 ? "Sudden death!" : "Full time",
-        big: `${s.goals} / ${s.shots}`,
-        line: `You scored ${s.goals} from ${s.shots} chances (${pct}%), with a best run of ${s.best} in a row.${hat}`,
-        short: `${s.goals} goals from ${s.shots}`,
-        value: s.goals * 100 + s.best,
+        big: `${s.goals} goals · ${s.pts} pts`,
+        line: `You scored ${s.goals} from ${s.shots} chances (${pct}%), ${s.worldies} of them worldies, with a best run of ${s.best} in a row.${hat}`,
+        short: `${s.pts} pts (${s.goals} goals from ${s.shots})`,
+        value: s.pts * 100 + s.goals,
         call: `${s.goals} goals`,
       };
     },
@@ -495,11 +528,14 @@
       ["india", "India"],
       ["rules", "Laws & skills"],
       ["photo", "Who is this? (photos)"],
+      ["wiki", "Whose Wikipedia page?"],
     ],
+    howTitle: "How goals and points work",
     how: [
-      "Right answer: GOAL. Answer quickly for the spectacular finishes.",
-      "Wrong answer: saved, off the post, over the bar or into the wall.",
-      "No answer in 20 seconds: a defender blocks it.",
+      "A right answer is a GOAL. Your speed decides how good: under 5 seconds is a worldie (3 points), under 11 a clinical finish (2 points), after that a scrappy goal (1 point). The clock marks the windows and shows what you'd get right now.",
+      "Harder questions (●●○, ●●●) add 1.5 seconds to each window for each level.",
+      "Every chance is a different spot: penalty, free kick, one-on-one, volley, header, long range or a tight angle, and the finish fits it (a Panenka, a curler over the wall, a chip over the keeper...).",
+      "A wrong answer is saved, hits the post, goes over or into the wall. No answer in 20 seconds and a defender blocks it.",
       "Keys 1-4 or A-D answer quickly.",
     ],
     rules,
