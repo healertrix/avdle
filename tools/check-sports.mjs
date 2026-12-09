@@ -96,6 +96,17 @@ try {
   const outs = [];
   for (const r of [0, 1, 2, 3, 4, 6]) for (const shot of CS.SHOTS[r]) outs.push(r ? { type: "runs", runs: r, shot } : { type: "dot", shot });
   for (const o of CS.OUTS) outs.push({ type: "out", how: o.how });
+  // the batter always holds the bat the right way up: the blade never rises above the hands
+  {
+    const { striker, setPose, POSES, STANCE, BACK, T } = scene._debug();
+    const at = (obj, y) => (striker.root.updateMatrixWorld(true), obj.localToWorld(new T.Vector3(0, y, 0)).y);
+    for (const [n, q] of [["stance", STANCE], ["backlift", BACK], ...Object.entries(POSES).flatMap(([k, [a, b]]) => [[k, a], ...(b ? [[k + " finish", b]] : [])])]) {
+      setPose(striker, q);
+      const hands = at(striker.swing, -0.56), tip = at(striker.bat, -0.8);
+      if (tip > hands + 0.15) problems.push(`cricketle: in the ${n} pose the blade is above the hands (looks upside down)`);
+      if (tip < -0.1) problems.push(`cricketle: in the ${n} pose the bat goes into the ground`);
+    }
+  }
   const teamIds = (sandbox.CRICKET_TEAMS || []).map((t) => t.id);
   if (teamIds.length < 15) problems.push(`only ${teamIds.length} teams to bat as`);
   for (const t of sandbox.CRICKET_TEAMS || []) if (t.xi.length < 11 || new Set(t.xi).size !== t.xi.length) problems.push(`${t.short}: the XI should be 11 different players`);

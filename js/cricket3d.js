@@ -473,14 +473,14 @@
     // legF / legB: front and back leg (positive = towards the bowler); hips: crouch height; lean: towards the bowler
     const P = (o) => ({ sx: -0.25, sy: 0, sz: -0.12, twist: 0, lean: 0, legF: 0.18, legB: -0.12, hips: 0.72, wx: 0, wz: 0, ...o });
     const STANCE = P({});
-    const BACK = P({ sx: -0.2, sz: -2.0, legF: 0.22, wz: -0.5 });
+    const BACK = P({ sx: -0.3, sz: -0.75, legF: 0.22, wz: -0.9 });
     const SWEEP_BODY = { hips: 0.42, legF: 1.0, legB: -1.3, lean: -0.35 };
     const POSES = {
       defF: [P({ sx: -0.45, sz: 0.12, legF: 0.62, lean: -0.3 }), null],
       defB: [P({ sx: -0.4, sz: -0.05, legB: -0.35, legF: 0.05 }), null],
-      leave: [P({ sx: -3.0, sz: -0.4, legF: 0.35 }), null],
+      leave: [P({ sx: -0.5, sz: -1.6, legF: 0.35, wz: 1.75 }), null],
       beaten: [P({ sx: -0.55, sz: 0.2, legF: 0.6, lean: -0.3 }), P({ sx: -0.6, sz: 0.3, legF: 0.6, lean: -0.3 })],
-      drive: [P({ sx: -0.35, sz: 0.25, legF: 0.6, lean: -0.25 }), P({ sx: -0.3, sz: 2.5, twist: -0.25, legF: 0.6, lean: -0.15, wz: 1.9 })],
+      drive: [P({ sx: -0.35, sz: 0.25, legF: 0.6, lean: -0.25 }), P({ sx: -0.3, sz: 2.4, twist: -0.25, legF: 0.6, lean: -0.15, wz: 3.25 })],
       cut: [P({ sx: -1.45, sz: -0.2, legB: -0.4, legF: 0.05 }), P({ sx: -1.25, sz: -1.0, legB: -0.4, legF: 0.05 })],
       pull: [P({ sx: -1.5, sz: 0.3, twist: -0.3, legB: -0.3 }), P({ sx: -1.5, sy: 1.8, twist: 0.8, legB: -0.3, wx: 1.1 })],
       sweep: [P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: -0.3 }), P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: 1.4 })],
@@ -488,10 +488,10 @@
       reverse: [P({ ...SWEEP_BODY, sx: -1.3, sy: 0.6 }), P({ ...SWEEP_BODY, sx: -1.3, sy: -1.5 })],
       flick: [P({ sx: -0.6, sz: 0.3, legF: 0.45 }), P({ sx: -1.05, sy: 1.3, twist: 0.4, legF: 0.45 })],
       glance: [P({ sx: -0.6, sz: 0.3, legF: 0.45 }), P({ sx: -0.65, sy: 0.9, legF: 0.45 })],
-      loft: [P({ sx: -0.4, sz: 0.3, legF: 0.72, lean: -0.2 }), P({ sx: -0.1, sz: 2.8, legF: 0.72, wz: 1.7 })],
-      heli: [P({ sx: -0.3, sz: 0.2, legF: 0.3 }), P({ sx: -0.2, sz: 2.7, legF: 0.3, twist: 0.3, wz: 1.2 })],
-      scoop: [P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.9, sz: -0.3 }), P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.95, sz: -1.4 })],
-      upper: [P({ sx: -2.2, sz: -0.4, legB: -0.3 }), P({ sx: -2.6, sz: -1.5, legB: -0.3, wz: -0.6 })],
+      loft: [P({ sx: -0.4, sz: 0.3, legF: 0.72, lean: -0.2 }), P({ sx: -0.1, sz: 2.7, legF: 0.72, wz: 3.1 })],
+      heli: [P({ sx: -0.3, sz: 0.2, legF: 0.3 }), P({ sx: -0.2, sz: 2.6, legF: 0.3, twist: 0.3, wz: 3.2 })],
+      scoop: [P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.5, sz: -0.3, wz: 0.5 }), P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.5, sz: -1.1, wz: 0.9 })],
+      upper: [P({ sx: -1.75, sz: -0.4, legB: -0.3, wz: 0.5 }), P({ sx: -2.4, sz: -1.5, legB: -0.3, wz: 3.3 })],
     };
     function setPose(p, q, spin = 0) {
       p.swing.rotation.set(q.sx, q.sy, q.sz);
@@ -797,6 +797,7 @@
       draw,
       resize,
       insets,
+      _debug: () => ({ striker, setPose, POSES, STANCE, BACK, T }),
       setup(st) {
         if (resolveA) resolveA();
         resolveA = null;
