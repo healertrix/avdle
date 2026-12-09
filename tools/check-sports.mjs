@@ -1,6 +1,6 @@
-// Checks the Cricketle and Footble question banks (shape, duplicates, leftover drafting text) and
-// plays every kind of outcome through both dot-matrix scenes with a stand-in canvas, so a broken
-// animation fails here instead of in the browser.
+// Checks the Cricketle and Footble question banks (shape, duplicates, leftover drafting text), the
+// players list, the scoring rules, and plays every kind of outcome through both scenes: the 3D cricket
+// ground runs in Node with three.js and no renderer, the football dot-matrix scene with a stand-in canvas.
 // Run: node tools/check-sports.mjs
 import fs from "node:fs";
 import vm from "node:vm";
@@ -10,10 +10,11 @@ const problems = [];
 const BAD = /\.\.\.|…|\brather,|\bno wait\b|\bno,\s+which\b|placeholder|needs checking|\bTODO\b/i;
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-// a canvas context that accepts every call
+// a 2D context that accepts every call
 const noop = () => {};
-const ctx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : noop), set: (t, k, v) => ((t[k] = v), true) });
-const dots = { ctx, begin: () => ctx, present: noop, resize: noop };
+const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === "getImageData" ? () => ({ data: new Uint8ClampedArray(4) }) : noop), set: (t, k, v) => ((t[k] = v), true) });
+const fakeCanvas = () => ({ width: 1, height: 1, style: {}, getContext: () => ctx2d, getBoundingClientRect: () => ({ width: 800, height: 600 }) });
+const dots = { ctx: ctx2d, begin: () => ctx2d, present: noop, resize: noop, insets: noop };
 
 const games = [];
 const sandbox = {
@@ -22,15 +23,21 @@ const sandbox = {
   Promise,
   setTimeout,
   performance: { now: () => 0 },
-  SportsQuiz: { create: (cfg) => games.push(cfg), pick: (a) => a[Math.floor(Math.random() * a.length)], shuffle: (a) => a },
+  document: { createElement: () => fakeCanvas() },
+  SportsQuiz: { create: (cfg) => games.push(cfg), pick: (a) => a[Math.floor(Math.random() * a.length)], shuffle: (a) => a, commons: (f) => f },
 };
 sandbox.window = sandbox;
+sandbox.self = sandbox;
+sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-for (const f of ["js/qbank.js", "data/cricket.js", "data/football.js", "data/cricket-more.js", "data/football-more.js", "js/cricketle.js", "js/footble.js"]) vm.runInContext(read(f), sandbox, { filename: f });
+const html = read("index.html");
+const order = ["js/qbank.js", "vendor/three.min.js", ...["data/cricket", "data/football", "js/cricket3d", "js/cricketle", "js/footble"].flatMap((p) => (html.match(new RegExp(`${p}[^"?]*\\.js`, "g")) || []))];
+for (const f of [...new Set(order)]) vm.runInContext(read(f), sandbox, { filename: f });
+const [cricket, football] = [games.find((g) => g.id === "cricketle"), games.find((g) => g.id === "footble")];
 
 for (const [name, data, cats] of [
-  ["cricket", sandbox.CRICKET_DATA, games[0].cats],
-  ["football", sandbox.FOOTBALL_DATA, games[1].cats],
+  ["cricket", sandbox.CRICKET_DATA, cricket.cats],
+  ["football", sandbox.FOOTBALL_DATA, football.cats],
 ]) {
   const known = new Set(cats.map((c) => c[0]));
   const seen = new Map();
@@ -48,79 +55,80 @@ for (const [name, data, cats] of [
     if (seen.has(k)) problems.push(`${at}: duplicate of ${seen.get(k)}: "${text}"`);
     seen.set(k, at);
   });
-  const names = new Set();
-  for (const [title, shown, diff] of data.photos) {
-    if (!title || !shown || ![1, 2, 3].includes(diff)) problems.push(`${name} photo ${title}: wrong shape`);
-    if (names.has(shown)) problems.push(`${name} photo ${shown}: listed twice`);
-    names.add(shown);
-  }
-  console.log(`${name}: ${data.questions.length} questions + ${data.photos.length} photo questions`);
 }
+// players
+const CR = sandbox.CRICKETERS || [];
+if (CR.length < 500) problems.push(`only ${CR.length} cricketers with photos (want 500+)`);
+for (const p of CR) if (p.length !== 7 || !p[0] || !p[1] || !p[2] || !p[3] || ![1, 2, 3].includes(p[5])) problems.push(`cricketer looks wrong: ${JSON.stringify(p).slice(0, 80)}`);
+const teams = {};
+for (const p of CR) teams[p[3]] = (teams[p[3]] || 0) + 1;
+console.log(`cricket: ${sandbox.CRICKET_DATA.questions.length} questions + ${cricket.people.length} players (${Object.entries(teams).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t, n]) => t + " " + n).join(", ")}…)`);
+console.log(`football: ${sandbox.FOOTBALL_DATA.questions.length} questions + ${football.people.length} players`);
 
-// play every outcome through each scene
-async function run(cfg, outcomes, setupState) {
-  const scene = cfg.scene(dots);
-  for (const out of outcomes) {
-    scene.setup(setupState());
-    let done = false;
-    scene.play(out).then(() => (done = true));
-    for (let i = 0; i < 400 && !done; i++) {
-      scene.draw(1 / 60);
-      await null;
-    }
-    if (!done) problems.push(`${cfg.id}: animation never finished for ${JSON.stringify(out).slice(0, 80)}`);
-  }
-}
-const CS = sandbox.CricketScene;
-const cricketOuts = [];
-for (const r of [0, 1, 2, 3, 4, 6]) for (const shot of CS.SHOTS[r]) cricketOuts.push(r ? { type: "runs", runs: r, shot } : { type: "dot", shot });
-for (const o of CS.OUTS) cricketOuts.push({ type: "out", how: o.how });
-try {
-  await run(games[0], cricketOuts, () => null);
-} catch (e) {
-  problems.push("cricketle scene crashed: " + e.stack);
-}
-
-// footble: drive the rules too, so every scenario meets every result
-const fr = games[1].rules;
-const footOuts = [];
-for (let i = 0; i < 120; i++) footOuts.push(i);
-try {
-  const scene = games[1].scene(dots);
-  for (const i of footOuts) {
-    const st = fr.newState(fr.formats[i % fr.formats.length]);
-    scene.setup(st);
-    const res = { right: i % 3 === 0, timeout: i % 7 === 0, speed: (i % 10) / 10, secs: 3, diff: 2 };
-    const out = fr.resolve(st, res);
-    let done = false;
-    scene.play(out.scene).then(() => (done = true));
-    for (let k = 0; k < 400 && !done; k++) {
-      scene.draw(1 / 60);
-      await null;
-    }
-    if (!done) problems.push(`footble: animation never finished for ${st.scn} ${JSON.stringify(out.scene).slice(0, 60)}`);
-  }
-} catch (e) {
-  problems.push("footble scene crashed: " + e.stack);
-}
-// the clock zones and live worth for every difficulty
-for (const g of games)
+// the rules: clock zones join up, worth labels exist, run windows are right
+for (const g of [cricket, football])
   for (const d of [1, 2, 3]) {
     const z = g.rules.zones(d);
     if (z[0][0] !== 0 || z.some((x, i) => i && x[0] !== z[i - 1][1])) problems.push(`${g.id}: clock zones don't join up for difficulty ${d}`);
     for (const s of [0, 3, 7, 12, 19]) if (!g.rules.worth(s, d).label) problems.push(`${g.id}: no worth label at ${s}s`);
+    if (!g.rules.fields.length || !g.rules.defaults) problems.push(`${g.id}: no match settings`);
   }
 const runsFor = sandbox.CricketScene.runsFor;
 if (runsFor(2, 1) !== 6 || runsFor(5, 1) !== 4 || runsFor(9, 1) !== 3 || runsFor(13, 1) !== 2 || runsFor(18, 1) !== 1 || runsFor(5, 3) !== 6) problems.push("cricketle: run windows are off");
-// cricket rules: a whole innings resolves to a sensible scorecard
-const cr = games[0].rules;
-const st = cr.newState(cr.formats[0]);
-while (!cr.over(st)) cr.resolve(st, { right: Math.random() < 0.7, timeout: false, speed: Math.random(), secs: 4, diff: 2 });
-const sum = cr.summary(st);
-if (!/^\d+\/\d+$/.test(sum.big)) problems.push("cricketle summary looks wrong: " + sum.big);
+
+async function playAll(scene, outcomes, setupState) {
+  for (const out of outcomes) {
+    scene.setup(setupState ? setupState() : null);
+    let done = false;
+    scene.play(out).then(() => (done = true));
+    for (let i = 0; i < 600 && !done; i++) {
+      scene.draw(1 / 60);
+      await null;
+    }
+    if (!done) problems.push(`animation never finished for ${JSON.stringify(out).slice(0, 90)}`);
+  }
+}
+// the 3D cricket ground, every shot and every dismissal
+try {
+  const pops = [];
+  const scene = cricket.scene3d(fakeCanvas(), { pop: (t) => pops.push(t) }, { noRender: true });
+  const CS = sandbox.CricketScene;
+  const outs = [];
+  for (const r of [0, 1, 2, 3, 4, 6]) for (const shot of CS.SHOTS[r]) outs.push(r ? { type: "runs", runs: r, shot } : { type: "dot", shot });
+  for (const o of CS.OUTS) outs.push({ type: "out", how: o.how });
+  await playAll(scene, outs);
+  if (pops.length !== outs.length) problems.push(`cricketle: ${pops.length} big calls for ${outs.length} balls`);
+} catch (e) {
+  problems.push("cricketle scene crashed: " + e.stack);
+}
+// footble: drive the rules too, so every scenario meets every result
+try {
+  const fr = football.rules;
+  const s = football.scene(dots);
+  for (let i = 0; i < 120; i++) {
+    const st = fr.newState({ ...fr.defaults, mode: ["mixed", "pens", "sudden"][i % 3] });
+    s.setup(st);
+    const out = fr.resolve(st, { right: i % 3 === 0, timeout: i % 7 === 0, speed: (i % 10) / 10, secs: (i % 20) + 0.5, diff: 1 + (i % 3) });
+    let done = false;
+    s.play(out.scene).then(() => (done = true));
+    for (let k = 0; k < 400 && !done; k++) {
+      s.draw(1 / 60);
+      await null;
+    }
+    if (!done) problems.push(`footble: animation never finished for ${st.scn}`);
+  }
+} catch (e) {
+  problems.push("footble scene crashed: " + e.stack);
+}
+// a whole innings resolves to a sensible scorecard
+const cr = cricket.rules;
+const st = cr.newState({ balls: 30, wkts: 5 });
+while (!cr.over(st)) cr.resolve(st, { right: Math.random() < 0.7, timeout: false, speed: Math.random(), secs: Math.random() * 20, diff: 2 });
+if (!/^\d+\/\d+$/.test(cr.summary(st).big)) problems.push("cricketle summary looks wrong");
 
 if (problems.length) {
   console.log(problems.join("\n"));
   process.exit(1);
 }
 console.log("All Cricketle and Footble checks passed.");
+setTimeout(() => process.exit(0), 20);

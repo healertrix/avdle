@@ -24,7 +24,7 @@
   // every file the page loads, read from the page itself so new files are never missed
   const files = () => {
     const list = ["/"];
-    document.querySelectorAll("script[src], link[rel=stylesheet][href]").forEach((el) => {
+    document.querySelectorAll("script[src], link[rel=stylesheet][href], link[data-offline][href]").forEach((el) => {
       const u = new URL(el.getAttribute("src") || el.getAttribute("href"), location.href);
       if (u.origin === location.origin) list.push(u.pathname + u.search);
     });

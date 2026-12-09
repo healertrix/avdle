@@ -1,10 +1,9 @@
-// The shared engine behind Cricketle and Footble: a full-screen dot-matrix ground with the quiz
-// floating on it. Each game brings its question bank (data/cricket.js, data/football.js), its scene
-// and its rules (how a right, wrong or slow answer turns into runs, wickets, goals and saves; and
-// what an answer is worth at each moment, shown live on the clock).
+// The shared engine behind Cricketle and Footble: a full-screen ground with the quiz floating on it.
+// Each game brings its question bank, its players, its scene and its rules (how a right, wrong or slow
+// answer becomes runs, wickets, goals and saves, and what an answer is worth at each moment).
 //
-// Question kinds: written questions from the bank; "Who is this?" with a photo from Wikipedia; and
-// "Whose Wikipedia page is this?", the opening of a player's Wikipedia article with the name hidden.
+// Scenes: Cricketle uses a blocky 3D ground (js/cricket3d.js, three.js loaded only when it opens);
+// Footble uses the dot-matrix stage below.
 //
 // Questions are known by a hash of their text (js/qbank.js): repeats are dropped as the bank loads,
 // and a player never gets the same question twice until they've seen the whole pool.
@@ -12,10 +11,7 @@
   "use strict";
   const QB = window.QB;
 
-  // ---------- dot matrix ----------
-  // Scenes draw ordinary shapes onto a small offscreen canvas in "virtual" units (180 x 100);
-  // present() shows every lit pixel as a round dot. The virtual scene is fitted into the part of the
-  // screen the quiz card doesn't cover, and glides smoothly when that space changes.
+  // ---------- dot matrix (Footble) ----------
   function DotStage(canvas, opts = {}) {
     const VW = opts.vw || 180, VH = opts.vh || 100;
     const buf = document.createElement("canvas");
@@ -27,9 +23,7 @@
       const topR = (st.top * st.dpr) / st.cell, botR = (st.bottom * st.dpr) / st.cell;
       const availH = Math.max(st.rows * 0.34, st.rows - topR - botR);
       const scale = Math.min(st.cols / VW, (availH / VH) * 1.1);
-      const ox = (st.cols - VW * scale) / 2;
-      const oy = topR + (availH - VH * scale) / 2;
-      target = { scale, ox, oy };
+      target = { scale, ox: (st.cols - VW * scale) / 2, oy: topR + (availH - VH * scale) / 2 };
       if (!cur) cur = { ...target };
     }
     function resize() {
@@ -37,8 +31,7 @@
       st.dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.max(1, Math.round(r.width * st.dpr));
       canvas.height = Math.max(1, Math.round(r.height * st.dpr));
-      const cssCell = r.width < 520 ? 3.4 : r.width < 900 ? 4.4 : 5.2;
-      st.cell = cssCell * st.dpr;
+      st.cell = (r.width < 520 ? 3.4 : r.width < 900 ? 4.4 : 5.2) * st.dpr;
       st.cols = Math.max(40, Math.floor(canvas.width / st.cell));
       st.rows = Math.max(30, Math.floor(canvas.height / st.cell));
       buf.width = st.cols;
@@ -55,7 +48,6 @@
       const k = 1 - Math.exp(-dt * 5);
       for (const key of ["scale", "ox", "oy"]) cur[key] += (target[key] - cur[key]) * k;
       st.scale = cur.scale;
-      // the part of the virtual scene that's on screen (it's wider than 0-180 on wide screens)
       st.x0 = -cur.ox / cur.scale - 2;
       st.x1 = (st.cols - cur.ox) / cur.scale + 2;
       st.y0 = -cur.oy / cur.scale - 2;
@@ -76,7 +68,7 @@
       out.fillStyle = st.off;
       for (let y = 0; y < rows; y++) for (let x = y & 1; x < cols; x += 2) out.fillRect(ox + x * cell + cell / 2 - 0.6, oy + y * cell + cell / 2 - 0.6, 1.2, 1.2);
       let last = "";
-      for (let y = 0; y < rows; y++) {
+      for (let y = 0; y < rows; y++)
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
           const a = px[i + 3];
@@ -90,11 +82,26 @@
           out.arc(ox + x * cell + cell / 2, oy + y * cell + cell / 2, rad, 0, 6.2832);
           out.fill();
         }
-      }
     }
     Object.assign(st, { resize, begin, present, insets });
     resize();
     return st;
+  }
+  // wrap a dot-matrix scene so the engine can drive any scene the same way
+  function dotScene(canvas, make, stageOpts) {
+    const dots = DotStage(canvas, stageOpts || {});
+    const s = make(dots);
+    return {
+      draw(dt) {
+        dots.begin(dt);
+        s.draw(dt);
+        dots.present();
+      },
+      resize: () => dots.resize(),
+      insets: (t, b) => dots.insets(t, b),
+      setup: (...a) => s.setup && s.setup(...a),
+      play: (o) => s.play(o),
+    };
   }
 
   // ---------- helpers ----------
@@ -133,39 +140,70 @@
   };
   const wikiLink = (title) => `https://en.wikipedia.org/wiki/${encodeURIComponent(String(title).replace(/ /g, "_"))}`;
   const wikiSearch = (q) => `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}`;
+  const commons = (file, w = 360) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=${w}`;
+  const loadScript = (src) =>
+    new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = res;
+      s.onerror = rej;
+      document.head.append(s);
+    });
+  const loadImg = (src) =>
+    new Promise((res) => {
+      const im = new Image();
+      im.onload = () => res(src);
+      im.onerror = () => res(null);
+      im.src = src;
+      setTimeout(() => res(null), 8000);
+    });
 
-  // Wikipedia summary for a player: photo, the opening of the article (cached)
+  // Wikipedia summary for a player: the photo (if we don't have one) and the opening of the article
   const WIKI = new Map();
   function wiki(title) {
     if (WIKI.has(title)) return WIKI.get(title);
-    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const t = setTimeout(() => ctl && ctl.abort(), 7000);
-    const p = fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`, ctl ? { signal: ctl.signal } : {})
+    const p = fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        clearTimeout(t);
-        if (!j) return null;
-        const img = j.thumbnail || j.originalimage;
-        const info = { src: img && img.source, extract: String(j.extract || ""), url: (j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page) || wikiLink(title) };
-        if (!info.src) return info;
-        return new Promise((res) => {
-          const im = new Image();
-          im.onload = () => res(info);
-          im.onerror = () => res({ ...info, src: null });
-          im.src = info.src;
-        });
-      })
+      .then((j) => j && { src: (j.thumbnail || j.originalimage || {}).source || null, extract: String(j.extract || ""), url: (j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page) || wikiLink(title) })
       .catch(() => null);
     WIKI.set(title, p);
     p.then((v) => v || WIKI.delete(title));
     return p;
   }
-  // hide a name in a Wikipedia extract: every word of it, and the parts in brackets
-  function redact(text, name, title) {
-    const words = new Set([...String(name).split(/[\s-]+/), ...String(title).replace(/\(.*?\)/g, "").split(/[\s-]+/)].map((w) => w.replace(/[^\p{L}'.]/gu, "")).filter((w) => w.length > 1));
-    let out = sentences(text, 3);
-    for (const w of words) out = out.replace(new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[^\\p{L}])`, "giu"), "$1▢▢▢");
-    return out.replace(/(▢▢▢\s*){2,}/g, "▢▢▢ ");
+
+  // ---------- the confirm box (instead of the browser's) ----------
+  function confirmBox(host, title, text, yes, no) {
+    return new Promise((res) => {
+      const wrap = el("div", "sq-modal");
+      const box = el("div", "sq-modal-box");
+      box.setAttribute("role", "alertdialog");
+      box.setAttribute("aria-modal", "true");
+      box.append(el("h3", null, title), el("p", null, text));
+      const row = el("div", "sq-row");
+      const b1 = el("button", "sq-btn", no);
+      const b2 = el("button", "sq-btn danger", yes);
+      b1.type = b2.type = "button";
+      row.append(b1, b2);
+      box.append(row);
+      wrap.append(box);
+      host.append(wrap);
+      const done = (v) => {
+        document.removeEventListener("keydown", onKey, true);
+        wrap.remove();
+        res(v);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          done(false);
+        }
+      };
+      document.addEventListener("keydown", onKey, true);
+      b1.addEventListener("click", () => done(false));
+      b2.addEventListener("click", () => done(true));
+      wrap.addEventListener("click", (e) => e.target === wrap && done(false));
+      requestAnimationFrame(() => b1.focus());
+    });
   }
 
   // ---------- the game ----------
@@ -173,7 +211,7 @@
     const root = document.getElementById(cfg.id);
     if (!root || !cfg.data) return null;
     const S = store(cfg.id);
-    const SEEN = QB.seen(cfg.id + ".seenQ", 5000);
+    const SEEN = QB.seen(cfg.id + ".seenQ", 6000);
 
     // the bank: every question hashed once; repeats are dropped as they're added
     const bank = QB.bank();
@@ -182,12 +220,15 @@
       const id = bank.add(q);
       if (id) QS.push({ id, cat, diff, q, opts, why });
     }
-    const PEOPLE = cfg.data.photos || [];
-    for (const [title, name, diff] of PEOPLE) {
-      const a = bank.add("photo " + title);
-      if (a) QS.push({ id: a, cat: "photo", diff, wiki: title, name, kind: "photo", q: "Who is this?" });
-      const b = bank.add("clue " + title);
-      if (b) QS.push({ id: b, cat: "wiki", diff: Math.min(3, diff + 1), wiki: title, name, kind: "clue", q: "Whose Wikipedia page is this?" });
+    // players for "Who is this?": [name, wiki title, difficulty, photo file or null, team, woman]
+    const PEOPLE = [];
+    const seenNames = new Set();
+    for (const p of cfg.people || []) {
+      if (seenNames.has(p.name)) continue;
+      seenNames.add(p.name);
+      PEOPLE.push(p);
+      const id = bank.add("photo " + p.wiki);
+      if (id) QS.push({ id, cat: "photo", diff: p.diff, person: p, q: "Who is this?" });
     }
 
     // ---------- stage ----------
@@ -200,34 +241,60 @@
         <span class="sq-score" data-score></span>
         <button class="sq-x" type="button" data-exit title="Back to Avdle">✕ <span>Exit</span></button>
       </header>
-      <div class="sq-call" data-call aria-live="polite"></div>
+      <div class="sq-pop" data-pop aria-live="polite"></div>
       <div class="sq-panel" data-panel></div>`;
     const $ = (s) => root.querySelector(s);
     const canvas = $("canvas");
     const panel = $("[data-panel]");
     const top = $(".sq-top");
-    const dots = DotStage(canvas, cfg.stage || {});
-    const scene = cfg.scene(dots);
+    let scene = null, sceneReady = null;
+    const popEl = $("[data-pop]");
+    let popTimer = 0;
+    function pop(text, kind) {
+      popEl.textContent = text;
+      popEl.className = "sq-pop on " + (kind || "");
+      clearTimeout(popTimer);
+      popTimer = setTimeout(() => (popEl.className = "sq-pop"), 1500);
+    }
+    function ensureScene() {
+      if (sceneReady) return sceneReady;
+      sceneReady = (async () => {
+        try {
+          if (cfg.scene3d) {
+            if (!window.THREE) await loadScript(cfg.three);
+            scene = cfg.scene3d(canvas, { pop });
+          } else scene = dotScene(canvas, cfg.scene, cfg.stage);
+        } catch (e) {
+          console.warn(cfg.id, "scene unavailable", e);
+          // no WebGL: the quiz still works, with the results in words
+          scene = { draw() {}, resize() {}, insets() {}, setup() {}, play: (o) => new Promise((r) => setTimeout(r, 400)) };
+          root.classList.add("no-scene");
+        }
+        scene.resize();
+        measure();
+        return scene;
+      })();
+      return sceneReady;
+    }
     let raf = 0, lastT = 0;
     function loop(t) {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (t - (lastT || t)) / 1000);
       lastT = t;
-      dots.begin(dt);
-      scene.draw(dt);
-      dots.present();
+      if (scene) scene.draw(dt);
     }
-    // keep the scene in the space above the card
-    const measure = () => {
+    // keep the action in the space above the card
+    function measure() {
+      if (!scene) return;
       const h = root.clientHeight || 1;
       const card = panel.firstElementChild;
-      const ch = card ? Math.min(card.getBoundingClientRect().height + 16, h * 0.66) : 0;
-      dots.insets(top.getBoundingClientRect().height, ch);
-    };
+      const ch = card ? Math.min(card.getBoundingClientRect().height + 14, h * 0.7) : 0;
+      scene.insets(top.getBoundingClientRect().height, ch);
+    }
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(panel);
     const onResize = () => {
-      dots.resize();
+      if (scene) scene.resize();
       measure();
     };
 
@@ -235,12 +302,6 @@
     let G = null;
     let token = 0;
     const TIME = cfg.time || 20;
-
-    function call(text, kind) {
-      const c = $("[data-call]");
-      c.textContent = text || "";
-      c.className = "sq-call" + (text ? " on " + (kind || "") : "");
-    }
     function header() {
       $("[data-meta]").textContent = G ? cfg.rules.meta(G.st) : "";
       $("[data-score]").textContent = G ? cfg.rules.score(G.st) : "";
@@ -251,9 +312,9 @@
       requestAnimationFrame(measure);
     }
 
-    function drawQ(skipWiki) {
-      const cats = G.cats;
-      const inCat = (q) => (!cats.length || cats.includes(q.cat)) && !(skipWiki && q.wiki);
+    function drawQ(noPhoto) {
+      const cat = G.cat;
+      const inCat = (q) => (cat === "all" || q.cat === cat) && !(noPhoto && q.person);
       let pool = QS.filter((q) => inCat(q) && !G.used.has(q.id));
       let fresh = pool.filter((q) => !SEEN.has(q.id));
       if (!fresh.length) {
@@ -265,7 +326,12 @@
         G.used.clear();
         fresh = QS.filter(inCat);
       }
-      if (!fresh.length) fresh = QS.filter((q) => !q.wiki);
+      if (!fresh.length) fresh = QS.filter((q) => !q.person);
+      // mixed: about one in four is a photo, the rest written questions
+      if (cat === "all" && !noPhoto) {
+        const photos = fresh.filter((q) => q.person), written = fresh.filter((q) => !q.person);
+        if (photos.length && written.length) fresh = Math.random() < 0.25 ? photos : written;
+      }
       // gets harder as the game goes on
       const want = cfg.rules.difficulty(G.st);
       const near = fresh.filter((q) => Math.abs(q.diff - want) < 1);
@@ -274,72 +340,111 @@
       return q;
     }
     function optionsFor(q) {
-      if (!q.wiki) return shuffle(q.opts.map((o, i) => ({ text: o, right: i === 0 })));
-      const others = shuffle([...new Set(PEOPLE.map((p) => p[1]).filter((n) => n !== q.name))]);
-      return shuffle([{ text: q.name, right: true }, ...others.slice(0, 3).map((t) => ({ text: t, right: false }))]);
+      if (!q.person) return shuffle(q.opts.map((o, i) => ({ text: o, right: i === 0 })));
+      // the wrong names: players from the same team (and of the same sex) where possible
+      const p = q.person;
+      const same = PEOPLE.filter((x) => x !== p && x.f === p.f && (!p.team || x.team === p.team));
+      const pool = same.length >= 3 ? same : PEOPLE.filter((x) => x !== p && x.f === p.f);
+      const others = shuffle(pool.slice()).slice(0, 3);
+      return shuffle([{ text: p.name, right: true }, ...others.map((x) => ({ text: x.name, right: false }))]);
     }
 
-    // ---------- screens ----------
+    // ---------- the start screen ----------
+    function stepper(f, value, onChange) {
+      const wrap = el("div", "sq-field");
+      wrap.append(el("label", "sq-label", f.label));
+      const row = el("div", "sq-stepper");
+      const minus = el("button", "sq-step", "−");
+      const plus = el("button", "sq-step", "+");
+      const out = el("output", "sq-val");
+      const input = el("input", "sq-input");
+      input.type = "number";
+      input.inputMode = "numeric";
+      input.min = f.min;
+      input.max = f.max;
+      input.step = 1;
+      input.setAttribute("aria-label", f.label);
+      minus.type = plus.type = "button";
+      let v = value;
+      const show = () => {
+        input.value = v;
+        out.textContent = f.note ? f.note(v) : "";
+        minus.disabled = v <= f.min;
+        plus.disabled = v >= f.max;
+        onChange(v);
+      };
+      const set = (n) => {
+        v = Math.max(f.min, Math.min(f.max, Math.round(n) || f.min));
+        show();
+      };
+      minus.addEventListener("click", () => set(v - (f.step || 1)));
+      plus.addEventListener("click", () => set(v + (f.step || 1)));
+      input.addEventListener("change", () => set(+input.value));
+      row.append(minus, input, plus);
+      wrap.append(row);
+      if (f.presets) {
+        const chips = el("div", "sq-presets");
+        for (const [n, label] of f.presets) {
+          const c = el("button", "sq-preset", label);
+          c.type = "button";
+          c.addEventListener("click", () => set(n));
+          chips.append(c);
+        }
+        wrap.append(chips);
+      }
+      wrap.append(out);
+      show();
+      return wrap;
+    }
     function showStart() {
       G = null;
       token++;
       header();
-      call("");
-      scene.setup && scene.setup(null);
-      const best = S.get("best", null);
+      if (scene) scene.setup(null);
       const box = el("div", "sq-card sq-start");
-      box.append(el("h2", "sq-h", cfg.title));
-      box.append(el("p", "sq-lede", cfg.lede));
-      const catWrap = el("div", "sq-group");
-      catWrap.append(el("div", "sq-label", "Questions on"));
-      const chips = el("div", "sq-chips");
-      const chosen = new Set(S.get("cats", []));
+      const head = el("div", "sq-start-head");
+      head.append(el("span", "sq-start-icon", cfg.icon), el("div"));
+      head.lastChild.append(el("h2", "sq-h", cfg.title), el("p", "sq-lede", cfg.lede));
+      box.append(head);
+
+      // what to ask about: one dropdown, everything mixed by default
       const counts = {};
       for (const q of QS) counts[q.cat] = (counts[q.cat] || 0) + 1;
-      const allBtn = el("button", "sq-chip", `Everything · ${QS.length}`);
-      allBtn.type = "button";
-      const catBtns = [];
-      const sync = () => {
-        allBtn.classList.toggle("on", !chosen.size);
-        for (const [k, b] of catBtns) b.classList.toggle("on", chosen.has(k));
+      const secWrap = el("div", "sq-field");
+      secWrap.append(el("label", "sq-label", "Questions"));
+      const sel = el("select", "sq-select");
+      sel.setAttribute("aria-label", "Which questions");
+      const add = (value, label) => {
+        const o = el("option", null, label);
+        o.value = value;
+        sel.append(o);
       };
-      allBtn.addEventListener("click", () => {
-        chosen.clear();
-        sync();
-      });
-      chips.append(allBtn);
-      for (const [k, label] of cfg.cats) {
-        if (!counts[k]) continue;
-        const b = el("button", "sq-chip", `${label} · ${counts[k]}`);
-        b.type = "button";
-        b.addEventListener("click", () => {
-          chosen.has(k) ? chosen.delete(k) : chosen.add(k);
-          sync();
-        });
-        catBtns.push([k, b]);
-        chips.append(b);
-      }
-      sync();
-      catWrap.append(chips);
-      box.append(catWrap);
+      add("all", `Everything mixed · ${QS.length} questions`);
+      for (const [k, label] of cfg.cats) if (counts[k]) add(k, `${label} · ${counts[k]}`);
+      sel.value = [...sel.options].some((o) => o.value === S.get("cat", "all")) ? S.get("cat", "all") : "all";
+      secWrap.append(sel);
+      box.append(secWrap);
 
-      const fmtWrap = el("div", "sq-group");
-      fmtWrap.append(el("div", "sq-label", cfg.formatLabel));
-      const fmts = el("div", "sq-chips");
-      let fmt = S.get("fmt", cfg.rules.formats[0].key);
-      const fbtns = cfg.rules.formats.map((f) => {
-        const b = el("button", "sq-chip", f.label);
-        b.type = "button";
-        b.addEventListener("click", () => {
-          fmt = f.key;
-          fbtns.forEach((x) => x.classList.toggle("on", x === b));
-        });
-        b.classList.toggle("on", f.key === fmt);
-        fmts.append(b);
-        return b;
-      });
-      fmtWrap.append(fmts);
-      box.append(fmtWrap);
+      // the match: numbers the player picks
+      const settings = { ...cfg.rules.defaults, ...S.get("settings", {}) };
+      const grid = el("div", "sq-fields");
+      for (const f of cfg.rules.fields) {
+        if (f.type === "select") {
+          const w = el("div", "sq-field");
+          w.append(el("label", "sq-label", f.label));
+          const s = el("select", "sq-select");
+          for (const [v, label] of f.options) {
+            const o = el("option", null, label);
+            o.value = v;
+            s.append(o);
+          }
+          s.value = settings[f.key];
+          s.addEventListener("change", () => (settings[f.key] = s.value));
+          w.append(s);
+          grid.append(w);
+        } else grid.append(stepper(f, +settings[f.key], (v) => (settings[f.key] = v)));
+      }
+      box.append(grid);
 
       const how = el("details", "sq-how");
       how.append(el("summary", null, cfg.howTitle || "How scoring works"));
@@ -347,20 +452,21 @@
       for (const line of cfg.how) ul.append(el("li", null, line));
       how.append(ul);
       box.append(how);
+      const best = S.get("best", null);
       if (best) box.append(el("p", "sq-best", `Your best: ${best}`));
-      const go = el("button", "sq-btn primary", cfg.goLabel);
+      const go = el("button", "sq-btn primary big", cfg.goLabel);
       go.type = "button";
       go.addEventListener("click", () => {
-        S.set("cats", [...chosen]);
-        S.set("fmt", fmt);
-        start(cfg.rules.formats.find((f) => f.key === fmt) || cfg.rules.formats[0], [...chosen]);
+        S.set("cat", sel.value);
+        S.set("settings", settings);
+        start({ ...settings }, sel.value);
       });
       box.append(go);
       setPanel(box);
     }
 
-    function start(format, cats) {
-      G = { format, cats, used: new Set(), st: cfg.rules.newState(format), log: [] };
+    function start(settings, cat) {
+      G = { settings, cat, used: new Set(), st: cfg.rules.newState(settings), log: [] };
       next();
     }
 
@@ -368,55 +474,52 @@
       const my = ++token;
       if (cfg.rules.over(G.st)) return finish();
       header();
-      call("");
       let q = drawQ();
-      let info = null;
+      let photo = null;
       setPanel(el("div", "sq-card sq-loading", cfg.loading));
-      // photo and Wikipedia-clue questions need the article; if it can't be had, ask something else
-      for (let tries = 0; q.wiki && tries < 3; tries++) {
-        info = await wiki(q.wiki);
+      // photo questions need the picture; if it won't load, ask something else
+      for (let tries = 0; q.person && !photo && tries < 3; tries++) {
+        const p = q.person;
+        photo = p.img ? await loadImg(commons(p.img)) : await wiki(p.wiki).then((w) => w && w.src && loadImg(w.src));
         if (my !== token) return;
-        const ok = info && (q.kind === "photo" ? info.src : info.extract.length > 80);
-        if (ok) break;
-        info = null;
-        q = drawQ(tries === 2);
+        if (!photo) q = drawQ(tries === 2);
       }
-      if (q.wiki && !info) q = drawQ(true);
-      // fetch the next player's page early so it's ready
-      const peek = QS.find((x) => x.wiki && !G.used.has(x.id) && !SEEN.has(x.id) && (!G.cats.length || G.cats.includes(x.cat)));
-      if (peek) wiki(peek.wiki);
-      scene.setup && scene.setup(G.st, q);
-      ask(q, info, my);
+      if (q.person && !photo) q = drawQ(true);
+      // warm up the next photo
+      const peek = QS.find((x) => x.person && x.person.img && !G.used.has(x.id) && !SEEN.has(x.id));
+      if (peek) loadImg(commons(peek.person.img));
+      if (scene) scene.setup(G.st, q);
+      ask(q, photo, my);
     }
 
-    function ask(q, info, my) {
+    function ask(q, photo, my) {
       const opts = optionsFor(q);
       const card = el("div", "sq-card sq-ask");
-      const catName = (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
+      const catName = q.person ? "Who is this?" : (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
       const tag = el("div", "sq-tag");
       tag.append(el("span", null, cfg.rules.label(G.st)), el("span", null, catName), el("span", "sq-diff", "●".repeat(q.diff) + "○".repeat(3 - q.diff)));
       card.append(tag);
-      if (q.kind === "photo" && info) {
+      const body = el("div", "sq-qbody");
+      if (photo) {
         const fig = el("figure", "sq-photo");
         const img = el("img");
-        img.src = info.src;
-        img.alt = "A photo of the person to name";
+        img.src = photo;
+        img.alt = "A photo of the player to name";
         fig.append(img);
-        card.append(fig);
+        body.append(fig);
       }
-      card.append(el("h3", "sq-q", q.q));
-      if (q.kind === "clue" && info) card.append(el("blockquote", "sq-clue", redact(info.extract, q.name, q.wiki)));
-      // the clock, with what an answer is worth right now
+      body.append(el("h3", "sq-q", q.person ? "Who is this?" : q.q));
+      card.append(body);
+      // the clock, split into scoring zones, with what an answer is worth right now
       const clock = el("div", "sq-clock");
       const bar = el("div", "sq-timer");
       const fill = el("i");
       bar.append(fill);
-      // zones: what an answer scores in each stretch of the clock (the bar drains right to left)
       const zones = el("div", "sq-zones");
       for (const [from, to, label] of cfg.rules.zones(q.diff)) {
-        const z = el("span", "sq-zone", label);
         const a = Math.min(TIME, from), b2 = Math.min(TIME, to);
         if (b2 <= a) continue;
+        const z = el("span", "sq-zone", label);
         z.style.left = `${(1 - b2 / TIME) * 100}%`;
         z.style.width = `${((b2 - a) / TIME) * 100}%`;
         zones.append(z);
@@ -458,7 +561,8 @@
       };
       requestAnimationFrame(tick);
       const onKey = (e) => {
-        if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+        if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+        if (root.querySelector(".sq-modal")) return;
         const k = "abcd".indexOf(String(e.key).toLowerCase());
         const n = "1234".indexOf(e.key);
         const i = k >= 0 ? k : n;
@@ -482,32 +586,36 @@
         SEEN.add(q.id);
         const res = { right, timeout, speed: Math.max(0, 1 - secs / TIME), secs, diff: q.diff };
         const out = cfg.rules.resolve(G.st, res);
-        const answerText = q.wiki ? q.name : q.opts[0];
+        const answerText = q.person ? q.person.name : q.opts[0];
         G.log.push({ q, res, out, pickText: timeout ? "(no answer)" : opts[i].text, answer: answerText });
         header();
         clock.hidden = true;
-        if (q.kind === "clue") card.querySelector(".sq-clue")?.remove();
-        // the result, why it scored what it did, and the facts
+        card.classList.add("answered");
         after.append(el("p", "sq-verdict " + (right ? "good" : "bad"), out.text));
         if (out.reason) after.append(el("p", "sq-reason", out.reason));
-        const why = q.wiki ? `That's ${q.name}. ${info ? sentences(info.extract, 2) : ""}` : q.why;
-        after.append(el("p", "sq-why", why));
-        const more = el("a", "sq-more", q.wiki ? `More about ${q.name} on Wikipedia ↗` : `Look up "${answerText}" on Wikipedia ↗`);
-        more.href = q.wiki ? (info && info.url) || wikiLink(q.wiki) : wikiSearch(answerText);
+        const why = el("p", "sq-why", q.person ? `That's ${q.person.name}.` : q.why);
+        after.append(why);
+        const more = el("a", "sq-more", q.person ? `${q.person.name} on Wikipedia ↗` : `Read about "${answerText}" on Wikipedia ↗`);
+        more.href = q.person ? wikiLink(q.person.wiki) : wikiSearch(answerText);
         more.target = "_blank";
         more.rel = "noopener";
         after.append(more);
+        // a player: add the opening of their Wikipedia article
+        if (q.person)
+          wiki(q.person.wiki).then((w) => {
+            if (w && w.extract && my === token) {
+              why.textContent = `That's ${q.person.name}. ${sentences(w.extract, 2)}`;
+              requestAnimationFrame(measure);
+            }
+          });
         const nextBtn = el("button", "sq-btn primary", cfg.rules.over(G.st) ? "See the scorecard" : cfg.nextLabel);
         nextBtn.type = "button";
         nextBtn.disabled = true;
         nextBtn.addEventListener("click", () => next());
         after.append(nextBtn);
         requestAnimationFrame(measure);
-        // shrink the card to the result while the moment plays out
-        card.classList.add("answered");
-        await scene.play(out.scene);
+        await (scene ? scene.play(out.scene) : null);
         if (my !== token) return;
-        call(out.call, out.kind);
         nextBtn.disabled = false;
         if (!matchMedia("(pointer: coarse)").matches) nextBtn.focus({ preventScroll: true });
       }
@@ -515,7 +623,7 @@
 
     function finish() {
       token++;
-      const sum = cfg.rules.summary(G.st, G.format);
+      const sum = cfg.rules.summary(G.st);
       const best = S.get("bestVal", null);
       const isBest = best == null || sum.value > best;
       if (isBest) {
@@ -523,8 +631,7 @@
         S.set("best", sum.short);
       }
       header();
-      call(sum.call, "end");
-      scene.setup && scene.setup(null);
+      if (scene) scene.setup(null);
       const box = el("div", "sq-card sq-end");
       box.append(el("h2", "sq-h", sum.title));
       box.append(el("p", "sq-big", sum.big));
@@ -535,16 +642,16 @@
       const list = el("ol", "sq-review");
       for (const l of G.log) {
         const li = el("li", l.res.right ? "good" : "bad");
-        li.append(el("span", "sq-rq", l.q.wiki ? `${l.q.q} (${l.q.name})` : l.q.q));
+        li.append(el("span", "sq-rq", l.q.person ? `Who is this? (${l.q.person.name})` : l.q.q));
         li.append(el("span", "sq-ra", l.res.right ? `✓ ${l.answer} · ${l.out.chipText || l.out.chip}` : `✗ ${l.pickText} · answer: ${l.answer}`));
         list.append(li);
       }
       box.append(list);
       const again = el("button", "sq-btn primary", "Play again");
       again.type = "button";
-      const fmt = G.format, cats = G.cats;
-      again.addEventListener("click", () => start(fmt, cats));
-      const menu = el("button", "sq-btn", "Change the rules");
+      const settings = G.settings, cat = G.cat;
+      again.addEventListener("click", () => start({ ...settings }, cat));
+      const menu = el("button", "sq-btn", "Change the match");
       menu.type = "button";
       menu.addEventListener("click", showStart);
       const row = el("div", "sq-row");
@@ -554,19 +661,17 @@
     }
 
     // ---------- open / close ----------
-    function open() {
+    async function open() {
       root.hidden = false;
       document.body.classList.add("sq-open");
-      dots.resize();
       window.addEventListener("resize", onResize);
+      showStart();
+      await ensureScene();
       lastT = 0;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(loop);
-      showStart();
-      requestAnimationFrame(measure);
     }
-    function close() {
-      if (G && !cfg.rules.over(G.st) && G.log.length && !confirm(`Leave ${cfg.title}? This game will end.`)) return;
+    function shut() {
       token++;
       G = null;
       cancelAnimationFrame(raf);
@@ -574,9 +679,17 @@
       root.hidden = true;
       document.body.classList.remove("sq-open");
     }
+    async function close() {
+      if (root.querySelector(".sq-modal")) return;
+      if (G && !cfg.rules.over(G.st) && G.log.length) {
+        const ok = await confirmBox(root, `Leave ${cfg.title.charAt(0) + cfg.title.slice(1).toLowerCase()}?`, cfg.leaveText || "This game ends here and won't count.", "Leave", "Keep playing");
+        if (!ok) return;
+      }
+      shut();
+    }
     $("[data-exit]").addEventListener("click", close);
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !root.hidden) close();
+      if (e.key === "Escape" && !root.hidden && !root.querySelector(".sq-modal")) close();
     });
     for (const b of document.querySelectorAll(`[data-${cfg.id}]`))
       b.addEventListener("click", () => {
@@ -586,5 +699,5 @@
     return { open, close, count: QS.length };
   }
 
-  window.SportsQuiz = { create, DotStage, pick, shuffle, redact };
+  window.SportsQuiz = { create, DotStage, pick, shuffle, commons };
 })();

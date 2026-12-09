@@ -423,12 +423,6 @@
   }
 
   // ---------- the rules: a run of chances ----------
-  const FORMATS = [
-    { key: "ten", label: "10 chances", n: 10, lives: Infinity },
-    { key: "twenty", label: "20 chances", n: 20, lives: Infinity },
-    { key: "pens", label: "Penalty shoot-out (10 kicks)", n: 10, lives: Infinity },
-    { key: "sudden", label: "Sudden death: one miss and it's over", n: Infinity, lives: 1 },
-  ];
   // Answer inside the first window for a worldie (3 points), the second for a clinical finish
   // (2 points), after that a scrappy goal (1 point). Harder questions stretch each window by 1.5 s a level.
   const WINDOWS = [5, 11];
@@ -443,11 +437,15 @@
     return i < 0 ? 2 : i;
   };
   const rules = {
-    formats: FORMATS,
-    newState: (f) => ({ f, goals: 0, pts: 0, shots: 0, misses: 0, streak: 0, best: 0, worldies: 0, scn: null }),
-    over: (s) => s.shots >= s.f.n || s.misses >= s.f.lives,
-    label: (s) => `Chance ${s.shots + 1}${s.f.n === Infinity ? "" : "/" + s.f.n} · ${SCENARIOS[s.scn || "penalty"].name}`,
-    meta: (s) => (s.f.n === Infinity ? `Chance ${s.shots + (rules.over(s) ? 0 : 1)}` : `Chance ${Math.min(s.f.n, s.shots + (rules.over(s) ? 0 : 1))}/${s.f.n}`),
+    defaults: { chances: 10, mode: "mixed" },
+    fields: [
+      { key: "chances", label: "Chances", min: 1, max: 100, step: 1, note: (v) => `${v} chance${v > 1 ? "s" : ""}`, presets: [[5, "5"], [10, "10"], [20, "20"], [50, "50"]] },
+      { key: "mode", label: "Match", type: "select", options: [["mixed", "Every kind of chance"], ["pens", "Penalty shoot-out only"], ["sudden", "Sudden death: one miss and it's over"]] },
+    ],
+    newState: (o) => ({ n: +o.chances, mode: o.mode, lives: o.mode === "sudden" ? 1 : Infinity, f: { key: o.mode }, goals: 0, pts: 0, shots: 0, misses: 0, streak: 0, best: 0, worldies: 0, scn: null }),
+    over: (s) => s.shots >= s.n || s.misses >= s.lives,
+    label: (s) => `Chance ${s.shots + 1}/${s.n} · ${SCENARIOS[s.scn || "penalty"].name}`,
+    meta: (s) => `Chance ${Math.min(s.n, s.shots + (rules.over(s) ? 0 : 1))}/${s.n}`,
     score: (s) => `⚽ ${s.goals} · ${s.pts} pts`,
     difficulty: (s) => 1 + Math.min(2, s.shots / 6),
     worth: (secs, diff) => {
@@ -497,7 +495,7 @@
       const pct = s.shots ? Math.round((s.goals / s.shots) * 100) : 0;
       const hat = s.goals >= 3 ? ` That's ${s.goals >= 6 ? "a double hat-trick" : "a hat-trick"} and more.` : "";
       return {
-        title: s.f.lives === 1 ? "Sudden death!" : "Full time",
+        title: s.lives === 1 ? "Sudden death!" : "Full time",
         big: `${s.goals} goals · ${s.pts} pts`,
         line: `You scored ${s.goals} from ${s.shots} chances (${pct}%), ${s.worldies} of them worldies, with a best run of ${s.best} in a row.${hat}`,
         short: `${s.pts} pts (${s.goals} goals from ${s.shots})`,
@@ -512,8 +510,9 @@
     title: "FOOTBLE",
     icon: "⚽",
     lede: "Football trivia from every corner of the game. Each question puts you in front of goal: a penalty, a free kick, one-on-one, a volley, a header. Answer right to score.",
-    formatLabel: "Match",
-    goLabel: "Kick off →",
+    goLabel: "Kick off",
+    leaveText: "This match ends here and won't count towards your best.",
+    people: (window.FOOTBALL_DATA.photos || []).map(([wiki, name, diff]) => ({ wiki, name, diff, img: null, team: null, f: /Putellas|Marta|Rapinoe|Kerr|Hamm|Hegerberg|Sinclair|Bonmat/.test(name) ? 1 : 0 })),
     nextLabel: "Next chance →",
     loading: "Setting up the next chance…",
     time: 20,
@@ -528,7 +527,6 @@
       ["india", "India"],
       ["rules", "Laws & skills"],
       ["photo", "Who is this? (photos)"],
-      ["wiki", "Whose Wikipedia page?"],
     ],
     howTitle: "How goals and points work",
     how: [

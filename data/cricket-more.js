@@ -10,7 +10,7 @@
     ["ipl", 2, "By how many runs did Mumbai Indians beat CSK in the 2019 IPL final?", ["1 run", "5 runs", "9 runs", "13 runs"], "Lasith Malinga trapped Shardul Thakur lbw off the last ball with CSK needing two."],
     ["ipl", 2, "Who hit a six and a four off the last two balls to win CSK the 2023 IPL final?", ["Ravindra Jadeja", "MS Dhoni", "Shivam Dube", "Ruturaj Gaikwad"], "Needing 10 off two balls in a rain-shortened chase, Jadeja finished it against Gujarat Titans."],
     ["ipl", 2, "What rule did the IPL bring in in 2023, letting each team swap in a player mid-match?", ["Impact Player", "Super Sub", "Free Hit", "Power Surge"], "The Impact Player rule lets a team bring in a substitute who can bat and bowl."],
-    ["ipl", 2, "Who has scored the most centuries in IPL history?", ["Virat Kohli", "Jos Buttler", "Chris Gayle", "KL Rahul"], "Kohli has eight IPL hundreds, four of them in 2016."],
+    ["ipl", 2, "Who has scored the most centuries in IPL history?", ["Virat Kohli", "Jos Buttler", "Chris Gayle", "KL Rahul"], "Kohli has nine IPL hundreds, four of them in 2016. Jos Buttler has seven."],
     ["ipl", 3, "Who scored 141, the highest IPL score by an Indian, for SRH against Punjab Kings in 2025?", ["Abhishek Sharma", "Ishan Kishan", "Travis Head", "Shubman Gill"], "Abhishek Sharma's 141 off 55 balls helped chase 246."],
     ["ipl", 3, "Who won the Orange Cap in IPL 2025?", ["Sai Sudharsan", "Suryakumar Yadav", "Virat Kohli", "Shubman Gill"], "Gujarat Titans' Sai Sudharsan scored 759 runs."],
     ["ipl", 2, "What was Delhi Capitals called before 2019?", ["Delhi Daredevils", "Delhi Dynamos", "Delhi Warriors", "Delhi Lions"], "Kings XI Punjab became Punjab Kings in 2021, and Royal Challengers Bangalore became Bengaluru in 2024."],

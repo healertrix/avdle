@@ -1,0 +1,96 @@
+// Builds data/cricketers.js, the players for Cricketle's "Who is this?" questions.
+// Source: Wikidata (CC0) via tools/cricketers-query.md -> raw/cricketers.json (every cricketer with a
+// photo and a Wikipedia article in 4+ languages), ranked by English Wikipedia page views over the last
+// 60 days (MediaWiki pageviews API, cached in raw/cricketer-views.json). The top players are kept.
+// Run: node tools/build-cricketers.mjs [count=600]
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const COUNT = +(process.argv[2] || 600);
+const rows = JSON.parse(readFileSync(join(root, "raw/cricketers.json"), "utf8")).results.bindings;
+const v = (r, k) => r[k] && r[k].value;
+
+// the team a player plays for, from their Wikipedia description ("Indian cricketer (born 1988)")
+const TEAMS = [
+  [/\bindian\b/i, "India"], [/\baustralian\b/i, "Australia"], [/\benglish\b|\bengland\b/i, "England"], [/\bpakistani\b/i, "Pakistan"],
+  [/\bsouth african\b/i, "South Africa"], [/\bsri lankan\b/i, "Sri Lanka"], [/\bnew zealand/i, "New Zealand"], [/\bbangladeshi\b/i, "Bangladesh"],
+  [/\bafghan/i, "Afghanistan"], [/\bzimbabwean\b/i, "Zimbabwe"], [/\birish\b/i, "Ireland"], [/\bscottish\b/i, "Scotland"], [/\bdutch\b/i, "Netherlands"],
+  [/\bnepal/i, "Nepal"], [/\bwest indian|jamaican|barbadian|trinidad|guyanese|antiguan|grenadian|vincentian|kittitian|dominican|bajan|caribbean/i, "West Indies"],
+  [/\bwelsh\b/i, "England"], [/\bnamibian\b/i, "Namibia"], [/\bemirati|united arab emirates/i, "UAE"], [/\bamerican\b/i, "USA"], [/\bcanadian\b/i, "Canada"],
+  [/\bomani\b/i, "Oman"], [/\bkenyan\b/i, "Kenya"], [/\bugandan\b/i, "Uganda"],
+];
+const teamOf = (desc) => {
+  for (const [re, t] of TEAMS) if (re.test(desc)) return t;
+  return null;
+};
+
+const cands = [];
+for (const r of rows) {
+  const desc = v(r, "ds") || "";
+  if (!/cricket/i.test(desc)) continue; // only people known as cricketers
+  if (/umpire|administrator|commentator|politician|businessman|footballer|rugby/i.test(desc) && !/cricketer/i.test(desc.split(/,| and /)[0])) continue;
+  const team = teamOf(desc);
+  const art = decodeURIComponent(v(r, "art").split("/wiki/")[1]).replace(/_/g, " ");
+  const img = decodeURIComponent(v(r, "imgs").split("/").pop());
+  cands.push({ id: v(r, "p").split("/").pop(), name: v(r, "n"), wiki: art, img, desc, team, born: (v(r, "born") || "").slice(0, 4), f: /Q6581072$/.test(v(r, "gender") || "") ? 1 : 0, sl: +v(r, "sls") });
+}
+
+// page views: the MediaWiki API gives the last 60 days for 50 articles per request (cached)
+const cacheFile = join(root, "raw/cricketer-views.json");
+const views = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf8")) : {};
+const todo = cands.filter((c) => views[c.wiki] == null).map((c) => c.wiki);
+for (let i = 0; i < todo.length; i += 50) {
+  const batch = todo.slice(i, i + 50);
+  let pvc = { titles: batch.join("|") };
+  for (let guard = 0; guard < 20; guard++) {
+    const url = "https://en.wikipedia.org/w/api.php?" + new URLSearchParams({ action: "query", prop: "pageviews", pvipdays: "60", format: "json", formatversion: "2", redirects: "1", ...pvc });
+    let j = null;
+    for (let wait = 5; !j; wait = Math.min(120, wait * 2)) {
+      const r = await fetch(url, { headers: { "User-Agent": "trivia-builder/1.0 (educational quiz game)" } });
+      const text = await r.text();
+      try {
+        j = JSON.parse(text);
+      } catch {
+        console.log(`rate limited, waiting ${wait}s`);
+        await new Promise((res) => setTimeout(res, wait * 1000));
+      }
+    }
+    await new Promise((res) => setTimeout(res, 1500));
+    const back = {};
+    for (const n of (j.query && j.query.normalized) || []) back[n.to] = n.from;
+    for (const n of (j.query && j.query.redirects) || []) back[n.to] = back[n.from] || n.from;
+    for (const pg of (j.query && j.query.pages) || []) {
+      if (!pg.pageviews) continue;
+      const total = Object.values(pg.pageviews).reduce((s, x) => s + (x || 0), 0);
+      const key = back[pg.title] || pg.title;
+      views[key] = Math.max(views[key] || 0, total);
+    }
+    if (!j.continue) break;
+    pvc = { titles: batch.join("|"), ...j.continue };
+  }
+  for (const t of batch) if (views[t] == null) views[t] = 0;
+  console.log(`views ${Math.min(i + 50, todo.length)}/${todo.length}`);
+}
+writeFileSync(cacheFile, JSON.stringify(views));
+
+cands.sort((a, b) => (views[b.wiki] || 0) - (views[a.wiki] || 0));
+const seenName = new Set();
+const top = [];
+for (const c of cands) {
+  if (!c.team || seenName.has(c.name)) continue;
+  seenName.add(c.name);
+  top.push(c);
+  if (top.length >= COUNT) break;
+}
+// difficulty by fame: the 150 most viewed are 1, the next 200 are 2, the rest 3
+const out = top.map((c, i) => [c.name, c.img, c.wiki, c.team, c.born, i < 150 ? 1 : i < 350 ? 2 : 3, c.f]);
+const banner = "// Generated by tools/build-cricketers.mjs from Wikidata (CC0) and Wikimedia page views - do not edit by hand.\n// [name, Commons photo file, Wikipedia article, team, year of birth, difficulty 1-3, 1 if a woman]\n";
+writeFileSync(join(root, "data/cricketers.js"), `${banner}window.CRICKETERS = ${JSON.stringify(out)};\n`);
+const byTeam = {};
+for (const c of top) byTeam[c.team] = (byTeam[c.team] || 0) + 1;
+console.log(`cricketers: ${top.length} of ${cands.length} candidates; women ${top.filter((c) => c.f).length}; by team ${JSON.stringify(byTeam)}`);
+console.log("top 25:", top.slice(0, 25).map((c) => c.name).join(", "));
+console.log("last 10:", top.slice(-10).map((c) => `${c.name} (${views[c.wiki]})`).join(", "));
+setTimeout(() => process.exit(0), 50);
