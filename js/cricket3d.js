@@ -321,30 +321,38 @@
       legL.position.set(0.12, 0, 0);
       legR.position.set(-0.12, 0, 0);
       hips.add(legL, legR);
-      const armMat = limbMats(o.shirt, o.gloves || skin, 5);
+      const armMat = o.bat ? limbMats(o.shirt, skin, 9) : limbMats(o.shirt, o.gloves || skin, 5);
       let armL, armR, swing = null, bat = null;
       if (o.bat) {
         // both arms hang from one pivot at the chest, the bat continues from the hands
         swing = new T.Group();
         swing.rotation.order = "YXZ";
-        swing.position.set(0, 0.58, 0.1);
+        swing.position.set(0, 0.62, 0.1);
         torso.add(swing);
-        armL = limb(armMat, 0.2, 0.56);
-        armR = limb(armMat, 0.2, 0.56);
-        armL.position.set(0.1, 0, 0);
-        armR.position.set(-0.1, 0, 0);
+        // the arms come from the shoulders and meet at the hands, in a V
+        armL = limb(armMat, 0.15, 0.56);
+        armR = limb(armMat, 0.15, 0.56);
+        armL.position.set(0.19, 0, 0);
+        armR.position.set(-0.19, 0, 0);
+        armL.rotation.z = -0.33;
+        armR.rotation.z = 0.33;
         swing.add(armL, armR);
+        // the gloves, holding the handle
+        const gloves = new T.Mesh(new T.BoxGeometry(0.15, 0.17, 0.15), flat("#f4f4f4", 0.05));
+        gloves.position.y = -0.52;
+        gloves.castShadow = true;
+        swing.add(gloves);
         // the bat hangs from a wrist pivot at the hands: a thin black grip, then the wider blade
         bat = new T.Group();
-        bat.position.y = -0.56;
+        bat.position.y = -0.53;
         swing.add(bat);
-        const grip = new T.Mesh(new T.BoxGeometry(0.045, 0.3, 0.045), textured(tex(2, 8, (g) => {
+        const grip = new T.Mesh(new T.BoxGeometry(0.065, 0.34, 0.065), textured(tex(2, 8, (g) => {
           for (let y = 0; y < 8; y++) {
             g.fillStyle = y % 2 ? "#202020" : "#3a3a3a";
             g.fillRect(0, y, 2, 1);
           }
         })));
-        grip.position.y = -0.1;
+        grip.position.y = -0.13;
         const bladeTex = tex(6, 16, (g) => {
           noise("#e8c98a", 0.07)(g, 6, 16);
           g.fillStyle = "#c79a50";
@@ -354,8 +362,8 @@
           g.fillStyle = "#ffffff";
           g.fillRect(2, 3, 2, 1);
         });
-        const blade = new T.Mesh(new T.BoxGeometry(0.115, 0.56, 0.06), [solid("#d9b46f"), solid("#d9b46f"), solid("#cfa864"), solid("#b98d48"), textured(bladeTex), solid("#c99c5a")]);
-        blade.position.y = -0.52;
+        const blade = new T.Mesh(new T.BoxGeometry(0.125, 0.56, 0.065), [solid("#d9b46f"), solid("#d9b46f"), solid("#cfa864"), solid("#b98d48"), textured(bladeTex), solid("#c99c5a")]);
+        blade.position.y = -0.56;
         grip.castShadow = blade.castShadow = true;
         bat.add(grip, blade);
       } else {

@@ -102,7 +102,7 @@ try {
     const at = (obj, y) => (striker.root.updateMatrixWorld(true), obj.localToWorld(new T.Vector3(0, y, 0)).y);
     for (const [n, q] of [["stance", STANCE], ["backlift", BACK], ...Object.entries(POSES).flatMap(([k, [a, b]]) => [[k, a], ...(b ? [[k + " finish", b]] : [])])]) {
       setPose(striker, q);
-      const hands = at(striker.swing, -0.56), tip = at(striker.bat, -0.8);
+      const hands = at(striker.swing, -0.53), tip = at(striker.bat, -0.84);
       if (tip > hands + 0.15) problems.push(`cricketle: in the ${n} pose the blade is above the hands (looks upside down)`);
       if (tip < -0.1) problems.push(`cricketle: in the ${n} pose the bat goes into the ground`);
     }
