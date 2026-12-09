@@ -329,22 +329,35 @@
         swing.rotation.order = "YXZ";
         swing.position.set(0, 0.58, 0.1);
         torso.add(swing);
-        armL = limb(armMat, 0.2, 0.62);
-        armR = limb(armMat, 0.2, 0.62);
+        armL = limb(armMat, 0.2, 0.56);
+        armR = limb(armMat, 0.2, 0.56);
         armL.position.set(0.1, 0, 0);
         armR.position.set(-0.1, 0, 0);
         swing.add(armL, armR);
-        const bg = new T.BoxGeometry(0.12, 0.86, 0.05);
-        bg.translate(0, -0.43, 0);
-        const wood = textured(tex(4, 16, (g) => {
-          noise("#e3c07e", 0.08)(g, 4, 16);
-          g.fillStyle = "#1f1f1f";
-          g.fillRect(0, 0, 4, 5);
-        }));
-        bat = new T.Mesh(bg, wood);
-        bat.position.y = -0.55;
-        bat.castShadow = true;
+        // the bat hangs from a wrist pivot at the hands: a thin black grip, then the wider blade
+        bat = new T.Group();
+        bat.position.y = -0.56;
         swing.add(bat);
+        const grip = new T.Mesh(new T.BoxGeometry(0.045, 0.3, 0.045), textured(tex(2, 8, (g) => {
+          for (let y = 0; y < 8; y++) {
+            g.fillStyle = y % 2 ? "#202020" : "#3a3a3a";
+            g.fillRect(0, y, 2, 1);
+          }
+        })));
+        grip.position.y = -0.1;
+        const bladeTex = tex(6, 16, (g) => {
+          noise("#e8c98a", 0.07)(g, 6, 16);
+          g.fillStyle = "#c79a50";
+          g.fillRect(0, 0, 6, 1);
+          g.fillStyle = o.shirt;
+          g.fillRect(1, 2, 4, 3); // the maker's sticker
+          g.fillStyle = "#ffffff";
+          g.fillRect(2, 3, 2, 1);
+        });
+        const blade = new T.Mesh(new T.BoxGeometry(0.115, 0.56, 0.06), [solid("#d9b46f"), solid("#d9b46f"), solid("#cfa864"), solid("#b98d48"), textured(bladeTex), solid("#c99c5a")]);
+        blade.position.y = -0.52;
+        grip.castShadow = blade.castShadow = true;
+        bat.add(grip, blade);
       } else {
         armL = limb(armMat);
         armR = limb(armMat);
@@ -381,19 +394,36 @@
     // ---------- the cast ----------
     const TEAM = { shirt: "#2f6fe0", pants: "#1d3f86", helmet: "#173a86" };
     const FIELD_KIT = { shirt: "#f4c21f", pants: "#2a7a3a" };
-    const striker = person({ ...TEAM, pads: true, bat: true, gloves: "#f5f5f5" });
-    const nonStriker = person({ ...TEAM, pads: true, bat: true, gloves: "#f5f5f5" });
-    const bowler = person({ ...FIELD_KIT });
+    let striker = person({ ...TEAM, pads: true, bat: true, gloves: "#f5f5f5" });
+    let nonStriker = person({ ...TEAM, pads: true, bat: true, gloves: "#f5f5f5" });
+    let bowler = person({ ...FIELD_KIT });
     const umpire = person({ shirt: "#f7f7f7", pants: "#222831", hat: "#f7f7f7", hair: "#555" });
     // fielders (x < 0 is the off side, which is to our right)
     const FIELD = [[-7, 24], [7, 24], [-20, 11], [-25, 0], [19, 10], [24, 1], [-27, 60], [27, 60], [-52, 30], [52, 30], [-60, 6], [58, 6], [-2.4, -1.4]];
-    const fielders = FIELD.map(([x, z]) => {
-      const f = person({ ...FIELD_KIT });
-      f.home = new T.Vector3(x, 0, z);
-      f.root.position.copy(f.home);
-      f.root.lookAt(0, 0, 1);
-      return f;
-    });
+    const makeFielders = (kit) =>
+      FIELD.map(([x, z]) => {
+        const f = person({ ...kit });
+        f.home = new T.Vector3(x, 0, z);
+        f.root.position.copy(f.home);
+        f.root.lookAt(0, 0, 1);
+        return f;
+      });
+    let fielders = makeFielders(FIELD_KIT);
+    // put both sides in their colours (rebuilt only when the teams change)
+    let dressed = "";
+    function dress(bat, field) {
+      const key = JSON.stringify([bat, field]);
+      if (!bat || key === dressed) return;
+      dressed = key;
+      for (const p of [striker, nonStriker, bowler, ...fielders]) scene.remove(p.root);
+      const batKit = { shirt: bat.shirt, pants: bat.pants, helmet: bat.helmet };
+      const fieldKit = field ? { shirt: field.shirt, pants: field.pants } : FIELD_KIT;
+      striker = person({ ...batKit, pads: true, bat: true, gloves: "#f5f5f5" });
+      nonStriker = person({ ...batKit, pads: true, bat: true, gloves: "#f5f5f5" });
+      bowler = person({ ...fieldKit });
+      fielders = makeFielders(fieldKit);
+      placeAll();
+    }
     // the ball: a little red block
     const ball = new T.Mesh(new T.BoxGeometry(0.11, 0.11, 0.11), M({ color: "#d62828", emissive: "#550000", emissiveIntensity: 0.3 }));
     ball.castShadow = true;
@@ -441,27 +471,27 @@
     // ---------- the batter's poses ----------
     // swing = rotation of the arms+bat block (x: forward/back, y: around the body, z: towards the bowler/keeper)
     // legF / legB: front and back leg (positive = towards the bowler); hips: crouch height; lean: towards the bowler
-    const P = (o) => ({ sx: -0.25, sy: 0, sz: 0.12, twist: 0, lean: 0, legF: 0.18, legB: -0.12, hips: 0.72, ...o });
+    const P = (o) => ({ sx: -0.25, sy: 0, sz: -0.12, twist: 0, lean: 0, legF: 0.18, legB: -0.12, hips: 0.72, wx: 0, wz: 0, ...o });
     const STANCE = P({});
-    const BACK = P({ sx: -0.2, sz: -2.15, legF: 0.22 });
+    const BACK = P({ sx: -0.2, sz: -2.0, legF: 0.22, wz: -0.5 });
     const SWEEP_BODY = { hips: 0.42, legF: 1.0, legB: -1.3, lean: -0.35 };
     const POSES = {
       defF: [P({ sx: -0.45, sz: 0.12, legF: 0.62, lean: -0.3 }), null],
       defB: [P({ sx: -0.4, sz: -0.05, legB: -0.35, legF: 0.05 }), null],
       leave: [P({ sx: -3.0, sz: -0.4, legF: 0.35 }), null],
       beaten: [P({ sx: -0.55, sz: 0.2, legF: 0.6, lean: -0.3 }), P({ sx: -0.6, sz: 0.3, legF: 0.6, lean: -0.3 })],
-      drive: [P({ sx: -0.35, sz: 0.25, legF: 0.6, lean: -0.25 }), P({ sx: -0.3, sz: 2.6, twist: -0.25, legF: 0.6, lean: -0.15 })],
+      drive: [P({ sx: -0.35, sz: 0.25, legF: 0.6, lean: -0.25 }), P({ sx: -0.3, sz: 2.5, twist: -0.25, legF: 0.6, lean: -0.15, wz: 1.9 })],
       cut: [P({ sx: -1.45, sz: -0.2, legB: -0.4, legF: 0.05 }), P({ sx: -1.25, sz: -1.0, legB: -0.4, legF: 0.05 })],
-      pull: [P({ sx: -1.5, sz: 0.3, twist: -0.3, legB: -0.3 }), P({ sx: -1.5, sy: 1.8, twist: 0.8, legB: -0.3 })],
+      pull: [P({ sx: -1.5, sz: 0.3, twist: -0.3, legB: -0.3 }), P({ sx: -1.5, sy: 1.8, twist: 0.8, legB: -0.3, wx: 1.1 })],
       sweep: [P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: -0.3 }), P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: 1.4 })],
-      slog: [P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: -0.3 }), P({ ...SWEEP_BODY, sx: -2.3, sy: 1.3, sz: 0.4 })],
+      slog: [P({ ...SWEEP_BODY, sx: -1.3, sz: 0.4, sy: -0.3 }), P({ ...SWEEP_BODY, sx: -2.3, sy: 1.3, sz: 0.4, wx: 1.2 })],
       reverse: [P({ ...SWEEP_BODY, sx: -1.3, sy: 0.6 }), P({ ...SWEEP_BODY, sx: -1.3, sy: -1.5 })],
       flick: [P({ sx: -0.6, sz: 0.3, legF: 0.45 }), P({ sx: -1.05, sy: 1.3, twist: 0.4, legF: 0.45 })],
       glance: [P({ sx: -0.6, sz: 0.3, legF: 0.45 }), P({ sx: -0.65, sy: 0.9, legF: 0.45 })],
-      loft: [P({ sx: -0.4, sz: 0.3, legF: 0.72, lean: -0.2 }), P({ sx: -0.1, sz: 2.95, legF: 0.72 })],
-      heli: [P({ sx: -0.3, sz: 0.2, legF: 0.3 }), P({ sx: -0.2, sz: 2.8, legF: 0.3, twist: 0.3 })],
+      loft: [P({ sx: -0.4, sz: 0.3, legF: 0.72, lean: -0.2 }), P({ sx: -0.1, sz: 2.8, legF: 0.72, wz: 1.7 })],
+      heli: [P({ sx: -0.3, sz: 0.2, legF: 0.3 }), P({ sx: -0.2, sz: 2.7, legF: 0.3, twist: 0.3, wz: 1.2 })],
       scoop: [P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.9, sz: -0.3 }), P({ hips: 0.56, legF: 0.6, legB: -0.6, sx: -1.95, sz: -1.4 })],
-      upper: [P({ sx: -2.2, sz: -0.4, legB: -0.3 }), P({ sx: -2.6, sz: -1.5, legB: -0.3 })],
+      upper: [P({ sx: -2.2, sz: -0.4, legB: -0.3 }), P({ sx: -2.6, sz: -1.5, legB: -0.3, wz: -0.6 })],
     };
     function setPose(p, q, spin = 0) {
       p.swing.rotation.set(q.sx, q.sy, q.sz);
@@ -469,7 +499,8 @@
       p.legL.rotation.set(0, 0, q.legF);
       p.legR.rotation.set(0, 0, q.legB);
       p.hips.position.y = q.hips;
-      p.bat.rotation.set(0, spin, 0);
+      // the wrists: bent back over the shoulder on a follow-through, a spin for the helicopter
+      p.bat.rotation.set(q.wx || 0, 0, (q.wz || 0) + spin);
     }
     const mixPose = (A, B, k) => {
       const o = {};
@@ -481,14 +512,14 @@
     function sweetSpot(q) {
       setPose(striker, q);
       striker.root.updateMatrixWorld(true);
-      return striker.bat.localToWorld(tmp.set(0, -0.62, 0)).clone();
+      return striker.bat.localToWorld(tmp.set(0, -0.62, 0.03)).clone();
     }
 
     // ---------- one delivery ----------
     const T_REL = 0.62, T_HIT = 0.95, T_FIN = 1.22;
     let A = null, resolveA = null, clock = 0, cheer = 0;
     function plan(out) {
-      const p = { out, shot: out.shot, spin: out.shot && out.shot.pose === "heli" ? Math.PI * 4 : 0 };
+      const p = { out, shot: out.shot, spin: out.shot && out.shot.pose === "heli" ? Math.PI * 2 : 0 };
       if (out.type === "out") {
         p.how = out.how;
         p.shot = {
@@ -766,10 +797,11 @@
       draw,
       resize,
       insets,
-      setup() {
+      setup(st) {
         if (resolveA) resolveA();
         resolveA = null;
         A = null;
+        if (st && st.kit) dress(st.kit, st.oppKit);
         placeAll();
       },
       play(out) {

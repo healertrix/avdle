@@ -415,6 +415,11 @@
           }
           sub.append(bats);
         }
+        if (b.bowler) {
+          const bw = el("span", "bug-bat bug-bowler");
+          bw.append(el("b", null, b.bowler[0]), el("span", null, b.bowler[1]));
+          sub.append(bw);
+        }
         const over = el("div", "bug-over");
         if (b.label) over.append(el("span", "bug-over-label", b.label));
         for (const [c, k] of b.balls) over.append(el("span", "bug-ball " + (k || ""), c));
@@ -562,7 +567,7 @@
       const grid = el("div", "sq-fields");
       for (const f of cfg.rules.fields) {
         if (f.type === "select") {
-          const w = el("div", "sq-field");
+          const w = el("div", "sq-field" + (f.wide ? " wide" : ""));
           w.append(el("label", "sq-label", f.label));
           w.append(dropdown(f.label, f.options, settings[f.key], (v) => (settings[f.key] = v)));
           grid.append(w);

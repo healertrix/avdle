@@ -81,7 +81,21 @@
     return VALUES[i < 0 ? 4 : i];
   }
   const WORD = { 6: "SIX", 4: "FOUR", 3: "3 runs", 2: "2 runs", 1: "1 run" };
-  const HOW = { bowled: "b Quizmaster", caught: "c Deep b Quizmaster", lbw: "lbw b Quizmaster", stumped: "st Keeper b Quizmaster", behind: "c Keeper b Quizmaster" };
+  // the teams you can bat as (data/teams.js, squads from Wikipedia): five countries and the ten IPL sides
+  const TEAMS = window.CRICKET_TEAMS || [];
+  const NATIONS = new Set(["ind", "aus", "eng", "nz", "sa"]);
+  const teamOf = (id) => TEAMS.find((t) => t.id === id) || TEAMS[0];
+  // how a batter got out, with the other side's names
+  function howOut(how, s) {
+    const bw = s.curBowler, opp = s.opp;
+    const fielders = opp.xi.filter((n) => n !== bw);
+    const k = surname(opp.keeper || "Keeper");
+    if (how === "bowled") return `b ${surname(bw)}`;
+    if (how === "lbw") return `lbw b ${surname(bw)}`;
+    if (how === "stumped") return `st ${k} b ${surname(bw)}`;
+    if (how === "behind") return `c ${k} b ${surname(bw)}`;
+    return `c ${surname(pick(fielders))} b ${surname(bw)}`;
+  }
   // your batting XI: eleven famous names, a different line-up every innings
   function lineup() {
     const famous = (window.CRICKETERS || []).filter((p) => p[5] === 1 && !p[6]).map((p) => p[0]);
@@ -96,17 +110,25 @@
   };
   const rr = (runs, balls) => (balls ? ((runs * 6) / balls).toFixed(2) : "0.00");
   const rules = {
-    defaults: { balls: 12, wkts: 3 },
+    defaults: { team: "ind", balls: 12, wkts: 3 },
     fields: [
+      { key: "team", label: "Your team", type: "select", wide: true, options: TEAMS.map((t) => [t.id, t.name, NATIONS.has(t.id) ? "Country" : "IPL"]) },
       { key: "balls", label: "Balls", min: 1, max: 300, step: 1, note: (v) => `${Math.floor(v / 6)}${v % 6 ? "." + (v % 6) : ""} overs`, presets: [[6, "1 over"], [12, "2 ov"], [30, "5 ov"], [60, "10 ov"], [120, "20 ov"]] },
       { key: "wkts", label: "Wickets", min: 1, max: 10, step: 1, note: (v) => (v === 1 ? "One life" : `${v} wickets`), presets: [[1, "1"], [3, "3"], [5, "5"], [10, "10"]] },
     ],
     newState(o) {
-      const xi = lineup();
+      const team = TEAMS.length ? teamOf(o.team) : null;
+      // the other side: another country, or another IPL team
+      const rivals = TEAMS.filter((t) => t !== team && NATIONS.has(t.id) === NATIONS.has(team && team.id));
+      const opp = rivals.length ? pick(rivals) : { short: "OPP", name: "The opposition", xi: ["Bowler"], attack: ["Bowler"], keeper: "Keeper", kit: null };
+      const xi = team && team.xi.length >= 11 ? team.xi.slice(0, 11) : lineup();
+      const attack = (opp.attack && opp.attack.length ? opp.attack : opp.xi).slice(0, 5);
       return {
         maxBalls: +o.balls, maxWkts: +o.wkts, runs: 0, wkts: 0, balls: 0, fours: 0, sixes: 0,
+        team: team || { short: "XI", name: "Your XI" }, opp, kit: team && team.kit, oppKit: opp.kit,
         xi, bat: xi.map((name) => ({ name, r: 0, b: 0, f4: 0, f6: 0, out: null, in: false })), striker: 0, non: 1, next: 2,
         overs: [], fow: [],
+        bowlers: attack.map((name) => ({ name, balls: 0, r: 0, w: 0, maidens: 0 })), curBowler: attack[0],
       };
     },
     over: (s) => s.balls >= s.maxBalls || s.wkts >= s.maxWkts,
@@ -121,12 +143,16 @@
       if (st && !s.bat[s.striker].out) batters.push([surname(st.name), `${st.r}* (${st.b})`, true]);
       if (ns && !ns.out) batters.push([surname(ns.name), `${ns.r} (${ns.b})`, false]);
       return {
-        team: "YOUR XI",
+        team: s.team.short,
         score: `${s.runs}-${s.wkts}`,
         overs: overs(s.balls),
         of: ` / ${overs(s.maxBalls)}`,
         rr: `RR ${rr(s.runs, s.balls)}`,
         batters,
+        bowler: (() => {
+          const b = s.bowlers[Math.floor(Math.max(0, s.balls - (s.balls % 6 === 0 && s.balls ? 1 : 0)) / 6) % s.bowlers.length];
+          return b ? [surname(b.name), `${overs(b.balls)}-${b.maidens}-${b.r}-${b.w}`] : null;
+        })(),
         label: s.balls && s.balls % 6 === 0 ? `Over ${s.balls / 6}` : "This over",
         balls: cur.map((x) => [x.c, x.k]),
         slots: Math.min(6, s.maxBalls - Math.floor(Math.max(0, s.balls - 1) / 6) * 6),
@@ -144,13 +170,19 @@
     resolve(s, res) {
       const ov = Math.floor(s.balls / 6);
       const thisOver = (s.overs[ov] = s.overs[ov] || []);
+      const bowler = s.bowlers[ov % s.bowlers.length];
+      s.curBowler = bowler.name;
+      bowler.balls++;
       const b = s.bat[s.striker];
       b.in = true;
       s.bat[s.non].in = true;
       b.b++;
       s.balls++;
       const endOver = () => {
-        if (s.balls % 6 === 0) [s.striker, s.non] = [s.non, s.striker];
+        if (s.balls % 6 === 0) {
+          [s.striker, s.non] = [s.non, s.striker];
+          if (thisOver.every((x) => !x.r)) bowler.maidens++;
+        }
       };
       if (res.timeout) {
         const shot = pick(SHOTS[0]);
@@ -161,7 +193,8 @@
       if (!res.right) {
         s.wkts++;
         const o = pick(OUTS);
-        b.out = HOW[o.how];
+        b.out = howOut(o.how, s);
+        bowler.w++;
         thisOver.push({ c: "W", k: "out", r: 0 });
         s.fow.push(`${s.wkts}-${s.runs} (${surname(b.name)}, ${overs(s.balls)} ov)`);
         if (s.wkts < s.maxWkts && s.next < 11) {
@@ -169,12 +202,13 @@
           s.bat[s.striker].in = true;
         }
         endOver();
-        return { kind: "out", chip: "W", chipText: "out", text: `${o.name}. ${b.name} goes for ${b.r} (${b.b}).`, scene: { type: "out", how: o.how } };
+        return { kind: "out", chip: "W", chipText: "out", text: `${o.name}. ${b.name} ${b.out}, ${b.r} (${b.b}).`, scene: { type: "out", how: o.how } };
       }
       const runs = runsFor(res.secs, res.diff);
       const shot = pick(SHOTS[runs]);
       s.runs += runs;
       b.r += runs;
+      bowler.r += runs;
       if (runs === 4) s.fours++, b.f4++;
       if (runs === 6) s.sixes++, b.f6++;
       thisOver.push({ c: String(runs), k: runs >= 4 ? "b" + runs : "r", r: runs });
@@ -195,7 +229,7 @@
     scorecard(s, el) {
       const wrap = el("div", "sc");
       const head = el("div", "sc-head");
-      head.append(el("span", "sc-team", "YOUR XI"), el("span", "sc-total", `${s.runs}/${s.wkts}`), el("span", "sc-ov", `(${overs(s.balls)} ov, RR ${rr(s.runs, s.balls)})`));
+      head.append(el("span", "sc-team", s.team.short), el("span", "sc-total", `${s.runs}/${s.wkts}`), el("span", "sc-ov", `(${overs(s.balls)} ov, RR ${rr(s.runs, s.balls)}) v ${s.opp.name}`));
       wrap.append(head);
       const table = el("table", "sc-table");
       const thead = el("tr");
@@ -217,9 +251,20 @@
       wrap.append(tot);
       if (dnb.length) wrap.append(el("div", "sc-line muted", `Did not bat: ${dnb.join(", ")}`));
       if (s.fow.length) wrap.append(el("div", "sc-line", `Fall of wickets: ${s.fow.join(", ")}`));
-      // bowling: the quiz bowled every over
-      const maidens = s.overs.filter((o) => o.length === 6 && o.every((b) => !b.r)).length;
-      wrap.append(el("div", "sc-line", `Bowling: The Quizmaster ${overs(s.balls)}-${maidens}-${s.runs}-${s.wkts}`));
+      // the other side's bowling
+      const bt = el("table", "sc-table");
+      const bh = el("tr");
+      for (const h of [`${s.opp.short} bowling`, "O", "M", "R", "W", "Econ"]) bh.append(el("th", null, h));
+      bt.append(bh);
+      for (const bw of s.bowlers) {
+        if (!bw.balls) continue;
+        const tr = el("tr");
+        tr.append(el("td", "sc-name", bw.name), el("td", null, overs(bw.balls)), el("td", null, String(bw.maidens)), el("td", null, String(bw.r)), el("td", "sc-r", String(bw.w)), el("td", null, rr(bw.r, bw.balls)));
+        bt.append(tr);
+      }
+      const bwrap = el("div", "sc-scroll");
+      bwrap.append(bt);
+      wrap.append(bwrap);
       // over by over
       const ob = el("div", "sc-overs");
       s.overs.forEach((o, i) => {
@@ -271,6 +316,7 @@
       ["tests", "Test cricket"],
       ["world", "Around the world"],
       ["women", "Women's cricket"],
+      ["grounds", "Grounds & stadiums"],
       ["terms", "Cricket words & rules"],
       ["photo", "Who is this? (player photos)"],
     ],

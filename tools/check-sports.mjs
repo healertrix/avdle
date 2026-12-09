@@ -31,7 +31,7 @@ sandbox.self = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 const html = read("index.html");
-const order = ["js/qbank.js", "vendor/three.min.js", ...["data/cricket", "data/football", "js/cricket3d", "js/cricketle", "js/footble"].flatMap((p) => (html.match(new RegExp(`${p}[^"?]*\\.js`, "g")) || []))];
+const order = ["js/qbank.js", "vendor/three.min.js", ...["data/cricket", "data/teams", "data/football", "js/cricket3d", "js/cricketle", "js/footble"].flatMap((p) => (html.match(new RegExp(`${p}[^"?]*\\.js`, "g")) || []))];
 for (const f of [...new Set(order)]) vm.runInContext(read(f), sandbox, { filename: f });
 const [cricket, football] = [games.find((g) => g.id === "cricketle"), games.find((g) => g.id === "footble")];
 
@@ -96,7 +96,12 @@ try {
   const outs = [];
   for (const r of [0, 1, 2, 3, 4, 6]) for (const shot of CS.SHOTS[r]) outs.push(r ? { type: "runs", runs: r, shot } : { type: "dot", shot });
   for (const o of CS.OUTS) outs.push({ type: "out", how: o.how });
-  await playAll(scene, outs);
+  const teamIds = (sandbox.CRICKET_TEAMS || []).map((t) => t.id);
+  if (teamIds.length < 15) problems.push(`only ${teamIds.length} teams to bat as`);
+  for (const t of sandbox.CRICKET_TEAMS || []) if (t.xi.length < 11 || new Set(t.xi).size !== t.xi.length) problems.push(`${t.short}: the XI should be 11 different players`);
+  if (teamIds.includes("pak") || teamIds.includes("afg")) problems.push("Pakistan and Afghanistan aren't offered as teams");
+  let n = 0;
+  await playAll(scene, outs, () => cricket.rules.newState({ ...cricket.rules.defaults, team: teamIds[n++ % teamIds.length] }));
   if (pops.length !== outs.length) problems.push(`cricketle: ${pops.length} big calls for ${outs.length} balls`);
 } catch (e) {
   problems.push("cricketle scene crashed: " + e.stack);

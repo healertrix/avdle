@@ -304,3 +304,6 @@ body.sq-open { overflow: hidden; }
   .sq-top:has(.sq-bug:not([hidden])) .sq-brand { display: none; }
   .sc-total { font-size: 28px; }
 }
+
+.sq-fields .sq-field.wide { grid-column: 1 / -1; }
+.bug-bowler { box-shadow: inset 3px 0 0 #e5484d; }
