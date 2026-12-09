@@ -307,3 +307,9 @@ body.sq-open { overflow: hidden; }
 
 .sq-fields .sq-field.wide { grid-column: 1 / -1; }
 .bug-bowler { box-shadow: inset 3px 0 0 #e5484d; }
+
+/* club logos sit on white, whole */
+.sq-photo.contain { background: #ffffff; }
+.sq-photo.contain img { object-fit: contain; padding: 10px; }
+.sq-photo.wide { width: min(260px, 60vw); aspect-ratio: 16 / 10; }
+.sq-card.answered .sq-photo.wide { width: 140px; }

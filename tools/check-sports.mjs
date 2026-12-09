@@ -31,7 +31,7 @@ sandbox.self = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 const html = read("index.html");
-const order = ["js/qbank.js", "vendor/three.min.js", ...["data/cricket", "data/teams", "data/football", "js/cricket3d", "js/cricketle", "js/footble"].flatMap((p) => (html.match(new RegExp(`${p}[^"?]*\\.js`, "g")) || []))];
+const order = ["js/qbank.js", "vendor/three.min.js", ...["data/cricket", "data/teams", "data/football", "js/cricket3d", "js/football3d", "js/cricketle", "js/footble"].flatMap((p) => (html.match(new RegExp(`${p}[^"?]*\\.js`, "g")) || []))];
 for (const f of [...new Set(order)]) vm.runInContext(read(f), sandbox, { filename: f });
 const [cricket, football] = [games.find((g) => g.id === "cricketle"), games.find((g) => g.id === "footble")];
 
@@ -120,10 +120,10 @@ try {
 // footble: drive the rules too, so every scenario meets every result
 try {
   const fr = football.rules;
-  const s = football.scene(dots);
+  const s = football.scene3d(fakeCanvas(), { pop() {} }, { noRender: true });
   for (let i = 0; i < 120; i++) {
     const st = fr.newState({ ...fr.defaults, mode: ["mixed", "pens", "sudden"][i % 3] });
-    s.setup(st);
+    s.setup(st, {});
     const out = fr.resolve(st, { right: i % 3 === 0, timeout: i % 7 === 0, speed: (i % 10) / 10, secs: (i % 20) + 0.5, diff: 1 + (i % 3) });
     let done = false;
     s.play(out.scene).then(() => (done = true));

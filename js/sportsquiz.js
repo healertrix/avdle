@@ -308,14 +308,23 @@
       if (id) QS.push({ id, cat, diff, q, opts, why });
     }
     // players for "Who is this?": [name, wiki title, difficulty, photo file or null, team, woman]
+    // picture sets: player photos ("Who is this?"), and any others the game brings (club logos, grounds)
     const PEOPLE = [];
-    const seenNames = new Set();
-    for (const p of cfg.people || []) {
-      if (seenNames.has(p.name)) continue;
-      seenNames.add(p.name);
-      PEOPLE.push(p);
-      const id = bank.add("photo " + p.wiki);
-      if (id) QS.push({ id, cat: "photo", diff: p.diff, person: p, q: "Who is this?" });
+    const SETS = [{ cat: "photo", q: "Who is this?", items: cfg.people || [] }, ...(cfg.picSets || [])];
+    const POOL = {};
+    for (const set of SETS) {
+      const seenNames = new Set();
+      POOL[set.cat] = [];
+      for (const p of set.items) {
+        if (!p.img && !p.wiki) continue;
+        if (seenNames.has(p.name)) continue;
+        seenNames.add(p.name);
+        p.set = set.cat;
+        POOL[set.cat].push(p);
+        if (set.cat === "photo") PEOPLE.push(p);
+        const id = bank.add(set.cat + " " + (p.img || p.wiki));
+        if (id) QS.push({ id, cat: set.cat, diff: p.diff, person: p, q: set.q, fit: set.fit, why: set.why });
+      }
     }
 
     // ---------- stage ----------
@@ -442,7 +451,7 @@
       const cat = G.cat;
       // players: in the photos section the player picks the level; when mixed, mostly the famous ones
       // with the odd random pick to keep it fresh
-      const lvl = cat === "photo" ? G.settings.playerLevel || "all" : Math.random() < 0.15 ? "all" : "1";
+      const lvl = POOL[cat] ? G.settings.playerLevel || "all" : Math.random() < 0.15 ? "all" : "1";
       const levelOk = (q) => !q.person || lvl === "all" || String(q.diff) === lvl;
       const inCat = (q) => (cat === "all" || q.cat === cat) && !(noPhoto && q.person) && levelOk(q);
       let pool = QS.filter((q) => inCat(q) && !G.used.has(q.id));
@@ -473,8 +482,9 @@
       if (!q.person) return shuffle(q.opts.map((o, i) => ({ text: o, right: i === 0 })));
       // the wrong names: players from the same team (and of the same sex) where possible
       const p = q.person;
-      const same = PEOPLE.filter((x) => x !== p && x.f === p.f && (!p.team || x.team === p.team));
-      const pool = same.length >= 3 ? same : PEOPLE.filter((x) => x !== p && x.f === p.f);
+      const ALL = POOL[p.set] || PEOPLE;
+      const same = ALL.filter((x) => x !== p && x.name !== p.name && x.f === p.f && (!p.team || x.team === p.team));
+      const pool = same.length >= 3 ? same : ALL.filter((x) => x !== p && x.name !== p.name && x.f === p.f);
       const others = shuffle(pool.slice()).slice(0, 3);
       return shuffle([{ text: p.name, right: true }, ...others.map((x) => ({ text: x.name, right: false }))]);
     }
@@ -549,7 +559,7 @@
       const levelWrap = el("div", "sq-field");
       const sel = dropdown("Which questions", secOpts, cat, (v) => {
         cat = v;
-        levelWrap.hidden = v !== "photo";
+        levelWrap.hidden = !POOL[v];
         requestAnimationFrame(measure);
       });
       secWrap.append(sel);
@@ -557,9 +567,9 @@
       // which players, for the photos section
       if (cfg.peopleLevels) {
         const n = (d) => PEOPLE.filter((p) => d === "all" || String(p.diff) === d).length;
-        levelWrap.append(el("label", "sq-label", "Players"));
+        levelWrap.append(el("label", "sq-label", cfg.levelLabel || "Players"));
         levelWrap.append(dropdown("Which players", cfg.peopleLevels.map(([v, l]) => [v, l, `${n(v)} players`]), settings.playerLevel, (v) => (settings.playerLevel = v)));
-        levelWrap.hidden = cat !== "photo";
+        levelWrap.hidden = !POOL[cat];
         box.append(levelWrap);
       }
 
@@ -624,20 +634,20 @@
     function ask(q, photo, my) {
       const opts = optionsFor(q);
       const card = el("div", "sq-card sq-ask");
-      const catName = q.person ? "Who is this?" : (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
+      const catName = (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
       const tag = el("div", "sq-tag");
       tag.append(el("span", null, cfg.rules.label(G.st)), el("span", null, catName), el("span", "sq-diff", "●".repeat(q.diff) + "○".repeat(3 - q.diff)));
       card.append(tag);
       const body = el("div", "sq-qbody");
       if (photo) {
-        const fig = el("figure", "sq-photo");
+        const fig = el("figure", "sq-photo" + (q.fit ? " " + q.fit : ""));
         const img = el("img");
         img.src = photo;
-        img.alt = "A photo of the player to name";
+        img.alt = q.q;
         fig.append(img);
         body.append(fig);
       }
-      body.append(el("h3", "sq-q", q.person ? "Who is this?" : q.q));
+      body.append(el("h3", "sq-q", q.q));
       card.append(body);
       // the clock, split into scoring zones, with what an answer is worth right now
       const clock = el("div", "sq-clock");
@@ -722,7 +732,7 @@
         card.classList.add("answered");
         after.append(el("p", "sq-verdict " + (right ? "good" : "bad"), out.text));
         if (out.reason) after.append(el("p", "sq-reason", out.reason));
-        const why = el("p", "sq-why", q.person ? `That's ${q.person.name}.` : q.why);
+        const why = el("p", "sq-why", q.person ? (q.why ? q.why(q.person) : `That's ${q.person.name}.`) : q.why);
         after.append(why);
         const more = el("a", "sq-more", q.person ? `${q.person.name} on Wikipedia ↗` : `Read about "${answerText}" on Wikipedia ↗`);
         more.href = q.person ? wikiLink(q.person.wiki) : wikiSearch(answerText);
@@ -730,10 +740,10 @@
         more.rel = "noopener";
         after.append(more);
         // a player: add the opening of their Wikipedia article
-        if (q.person)
+        if (q.person && q.person.wiki)
           wiki(q.person.wiki).then((w) => {
             if (w && w.extract && my === token) {
-              why.textContent = `That's ${q.person.name}. ${sentences(w.extract, 2)}`;
+              why.textContent = `${q.why ? q.why(q.person) : `That's ${q.person.name}.`} ${sentences(w.extract, 2)}`;
               requestAnimationFrame(measure);
             }
           });
@@ -776,7 +786,7 @@
       const list = el("ol", "sq-review");
       for (const l of G.log) {
         const li = el("li", l.res.right ? "good" : "bad");
-        li.append(el("span", "sq-rq", l.q.person ? `Who is this? (${l.q.person.name})` : l.q.q));
+        li.append(el("span", "sq-rq", l.q.person ? `${l.q.q} (${l.q.person.name})` : l.q.q));
         li.append(el("span", "sq-ra", l.res.right ? `✓ ${l.answer} · ${l.out.chipText || l.out.chip}` : `✗ ${l.pickText} · answer: ${l.answer}`));
         list.append(li);
       }
