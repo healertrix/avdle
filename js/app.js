@@ -35,7 +35,8 @@
   };
   const SEEN_MAP = window.QB.seen("longshot.seen", 800);
   const SEEN_PEOPLE = window.QB.seen("longshot.seenPeople", 1200);
-  const settings = Object.assign({ names: true, borders: true, timer: false, night: false }, store.get("settings", {}));
+  // dark unless you've switched to light (the sun/moon button in the top bar)
+  const settings = { night: store.get("theme", "dark") !== "light", names: true, borders: true, timer: false };
   const stats = Object.assign(
     { daily: { played: 0, streak: 0, maxStreak: 0, best: 0, lastKey: null }, unlimited: { runs: 0, best: 0 }, people: { runs: 0, best: 0 } },
     store.get("stats", {})
@@ -87,7 +88,7 @@
     theme = {
       sea: v("--sea"), land: v("--land"), faded: v("--land-faded"), selected: v("--selected"), disputed: v("--disputed"),
       border: v("--border-ink"), coast: v("--coast"), deco: v("--deco"), hatch: v("--hatch"), wrong: v("--wrong"),
-      wax: v("--wax"), waxDark: v("--wax-dark"), paper: v("--paper"),
+      wax: v("--wax"), waxDark: v("--wax-dark"), paper: v("--paper"), ink: v("--ink"),
       tiers: [v("--t0"), v("--t1"), v("--t2"), v("--t3"), v("--t4")],
     };
     makePatterns();
@@ -384,11 +385,28 @@
         else ctx.lineTo(p[0], p[1]);
         prev = p;
       }
+      ctx.strokeStyle = "rgba(232, 168, 38, 0.28)";
+      ctx.lineWidth = 7 / k;
+      ctx.lineCap = "round";
+      ctx.stroke();
       ctx.setLineDash([7 / k, 6 / k]);
-      ctx.strokeStyle = theme.coast;
-      ctx.lineWidth = 1.8 / k;
+      ctx.strokeStyle = LIFE_GOLD;
+      ctx.lineWidth = 2.2 / k;
       ctx.stroke();
       ctx.setLineDash([]);
+      // the arrow
+      const m0 = proj(interp(0.48)), m1 = proj(interp(0.52));
+      if (Math.abs(m1[0] - m0[0]) < W / 3) {
+        const a = Math.atan2(m1[1] - m0[1], m1[0] - m0[0]);
+        const s = 7 / k;
+        ctx.beginPath();
+        ctx.moveTo(m1[0] + Math.cos(a) * s, m1[1] + Math.sin(a) * s);
+        ctx.lineTo(m1[0] + Math.cos(a + 2.5) * s, m1[1] + Math.sin(a + 2.5) * s);
+        ctx.lineTo(m1[0] + Math.cos(a - 2.5) * s, m1[1] + Math.sin(a - 2.5) * s);
+        ctx.closePath();
+        ctx.fillStyle = LIFE_GOLD;
+        ctx.fill();
+      }
     }
     const toScreen = (ll) => {
       const p = proj(ll);
@@ -398,37 +416,56 @@
     const close = Math.hypot(b[0] - d[0], b[1] - d[1]) < 44;
     // labels go on the outside so they don't collide
     const bUp = close ? true : b[1] <= d[1];
-    lifeMarker(d, theme.coast, theme.paper, "✝", L.diedText, close ? false : !bUp, close ? 10 : 0);
-    lifeMarker(b, theme.tiers[0], "#fff", "★", L.bornText, bUp, close ? -10 : 0);
+    lifeMarker(d, "#2b3242", "#ffffff", "✝", L.diedText, close ? false : !bUp, close ? 12 : 0);
+    lifeMarker(b, LIFE_GOLD, "#2a1a00", "★", L.bornText, bUp, close ? -12 : 0);
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * T.x, dpr * T.y);
   }
+  const LIFE_GOLD = "#e8a826";
   function lifeMarker([x, y], fill, ink, glyph, text, up, dx) {
     ctx.setTransform(dpr, 0, 0, dpr, dpr * (x + dx), dpr * y);
+    // a soft halo, then the badge
     ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, 21, 0, Math.PI * 2);
+    ctx.fillStyle = fill === LIFE_GOLD ? "rgba(232, 168, 38, 0.2)" : "rgba(43, 50, 66, 0.18)";
+    ctx.fill();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, 0, Math.PI * 2);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = theme.paper;
+    ctx.shadowColor = "transparent";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffffff";
     ctx.stroke();
     ctx.fillStyle = ink;
-    ctx.font = "700 12px system-ui, sans-serif";
+    ctx.font = "800 14px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(glyph, 0, 0.5);
+    ctx.fillText(glyph, 0, 1);
+    // the label: a little card above or below
     ctx.font = "700 13px system-ui, sans-serif";
-    const w = ctx.measureText(text).width + 14;
-    const ty = up ? -36 : 16;
+    const w = ctx.measureText(text).width + 20;
+    const ty = up ? -50 : 24;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.22)";
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
     ctx.beginPath();
-    ctx.roundRect(-w / 2, ty, w, 21, 7);
+    ctx.roundRect(-w / 2, ty, w, 26, 13);
     ctx.fillStyle = theme.paper;
     ctx.fill();
-    ctx.lineWidth = 1.5;
+    ctx.shadowColor = "transparent";
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, ty, w, 26, 13);
+    ctx.lineWidth = 2;
     ctx.strokeStyle = fill;
     ctx.stroke();
-    ctx.fillStyle = theme.coast;
-    ctx.fillText(text, 0, ty + 11);
+    ctx.fillStyle = theme.ink || theme.coast;
+    ctx.fillText(text, 0, ty + 13.5);
     ctx.textBaseline = "alphabetic";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
   }
 
   // Zoom so both life markers sit in the clear part of the screen.
@@ -580,9 +617,18 @@
     return { prompts, places, people: store.get("dailyPeople." + key, []), years: dailyYears(key) };
   }
   const sumPts = (a) => a.reduce((s, p) => s + ((p && p.points) || 0), 0);
+  // In Today's Avdle each of the three parts is worth the same: up to 5,000 points.
+  //   countries: 5 × up to 1,000, by how rare your right answer is (as in Maple)
+  //   people:    3 × up to 1,667 for naming them (half with a hint or the 4 options)
+  //   dates:     3 × up to 1,667, by how close your year is
+  const DAILY_SHARE = 5000 / 3;
+  const dailyPeoplePts = (a) =>
+    Math.round(a.reduce((s, p) => s + (p && p.correct ? DAILY_SHARE * Math.min(1, (p.points || 0) / ((P.TIERS[p.tier] || {}).points || p.points || 1)) : 0), 0));
+  const dailyYearPts = (a) => Math.round(a.reduce((s, r) => s + (r && r.points ? DAILY_SHARE * Math.min(1, r.points / (r.max || 1000)) : 0), 0));
+  const dailyParts = (st) => ({ places: sumPts(st.places), people: dailyPeoplePts(st.people), years: dailyYearPts(st.years) });
   const dailyTotal = (key) => {
-    const st = dailyState(key);
-    return sumPts(st.places) + sumPts(st.people) + sumPts(st.years);
+    const d = dailyParts(dailyState(key));
+    return d.places + d.people + d.years;
   };
   const dailyDone = (st) => st.places.length >= 5 && st.people.length >= 3 && st.years.length >= 3;
   function startDaily() {
@@ -653,7 +699,8 @@
     $("#runInfo").hidden = true;
     requestDraw();
     const n = E.dailyNumber(key);
-    const total = sumPts(st.places) + sumPts(st.people) + sumPts(st.years);
+    const parts = dailyParts(st);
+    const total = parts.places + parts.people + parts.years;
     const WP = window.Warpath;
     const rowP = st.places.map((p) => (p.correct ? TIERS[p.tier].emoji : "⬛")).join("");
     const rowH = st.people.map((p) => (p.correct ? P.TIERS[p.tier].emoji : "⬛")).join("");
@@ -682,13 +729,13 @@
         toast("Couldn't share from here.");
       }
     });
-    btn("Play Infinite mode", false, chooseInfinite);
+    btn("Play Maple", false, chooseMaple);
     btn("Home", false, showHome);
 
     const list = $("#campList");
     list.replaceChildren();
     const head = (t) => list.append(el("li", "ans-head", t));
-    head(`🌍 Countries · ${fmt(sumPts(st.places))} pts`);
+    head(`🌍 Countries · ${fmt(parts.places)} pts`);
     st.places.forEach((pick, i) => {
       const p = st.prompts[i];
       if (!p) return;
@@ -704,7 +751,7 @@
       li.append(view);
       list.append(li);
     });
-    head(`👤 Famous people · ${fmt(sumPts(st.people))} pts`);
+    head(`👤 Famous people · ${fmt(parts.people)} pts`);
     st.people.forEach((pick) => {
       const person = P.BY_ID && P.BY_ID[pick.person];
       const li = el("li");
@@ -720,7 +767,7 @@
       }
       list.append(li);
     });
-    head(`📅 Dates · ${fmt(sumPts(st.years))} pts`);
+    head(`📅 Dates · ${fmt(parts.years)} pts`);
     st.years.forEach((r) => {
       const ev = WP && WP.LIST[r.event];
       const li = el("li");
@@ -735,11 +782,12 @@
     $("#camp").scrollTop = 0;
     startCountdown();
   }
-  function startUnlimited() {
+  function startUnlimited(n) {
     S.mode = "unlimited";
     S.recorded = false;
     S.runNo = stats.unlimited.runs + 1;
-    S.prompts = E.drawPrompts(Math.random, 5, new Set(SEEN_MAP.ids()));
+    const count = typeof n === "number" && n > 0 ? n : store.get("lenMaple", 5) || 5;
+    S.prompts = E.drawPrompts(Math.random, count, new Set(SEEN_MAP.ids()));
     S.picks = [];
     S.idx = 0;
     enterGame();
@@ -800,13 +848,13 @@
 
   function modeLabel() {
     if (S.mode === "multi") return `Room ${MP.room ? MP.room.code : ""}`;
-    if (S.mode === "mix") return `∞ Mix · ${(S.mixLog || []).length} answered`;
+    if (S.mode === "mix") return S.surprise ? "🎲 Surprise me" : `∞ Mix · ${(S.mixLog || []).length} answered`;
     if (S.mode === "daily") return `Today's Avdle #${E.dailyNumber(S.dailyKey)} · countries`;
     if (S.mode === "people" && S.daily) return `Today's Avdle #${E.dailyNumber(S.daily)} · people`;
-    if (S.mode === "people" && S.peopleInfinite) return `∞ Who lived here? · ${S.picks.length} answered`;
-    if (S.mode === "unlimited") return `Infinite · expedition ${S.runNo}`;
-    if (S.mode === "infinite") return `∞ Infinite · ${S.picks.length} answered`;
-    if (S.mode === "people") return `Who lived here? · ${{ veryeasy: "very easy", easy: "easy", medium: "medium", hard: "hard", rising: "rising" }[store.get("peopleLevel", "rising")]} · game ${S.runNo}`;
+    if (S.mode === "people" && S.peopleInfinite) return `∞ Lifle · ${S.picks.length} answered`;
+    if (S.mode === "unlimited") return `Maple · game ${S.runNo}`;
+    if (S.mode === "infinite") return `∞ Maple · ${S.picks.length} answered`;
+    if (S.mode === "people") return `Lifle · ${{ veryeasy: "very easy", easy: "easy", medium: "medium", hard: "hard", rising: "rising" }[store.get("peopleLevel", "rising")]} · game ${S.runNo}`;
     return "Practice";
   }
   const runScore = () => (S.mode === "mix" ? (S.mixLog || []).reduce((s, x) => s + x.points, 0) : S.picks.reduce((s, p) => s + p.points, 0));
@@ -814,6 +862,7 @@
     ($("#scoreLabel").textContent = S.mode === "practice" ? "" : `${fmt(S.mode === "multi" ? mpMyScore() : runScore())} pts`);
 
   function showPrompt() {
+    $("#promptCard").classList.remove("life");
     const p = S.prompts[S.idx];
     S.sel = null;
     S.phase = "pick";
@@ -1016,6 +1065,9 @@
         showPrompt();
       });
       btn("New prompt", true, startPractice);
+    } else if (S.mode === "mix" && S.surprise) {
+      btn("Back home", false, S.surprise.onStop);
+      btn("Next surprise 🎲", true, S.surprise.onNext);
     } else if (infinite) {
       btn("Stop", false, showHome);
       btn(S.mode === "mix" ? "Next question" : "Next prompt", true, S.mode === "mix" ? nextMix : nextInfinite);
@@ -1140,18 +1192,20 @@
       d.played++;
       d.best = Math.max(d.best, total);
       d.lastKey = S.dailyKey;
+      if (PF) PF.record("daily", total, `${fmt(total)} pts`);
       store.set("daily." + S.dailyKey, { ...saved, picks: S.picks, recorded: true });
     } else if (S.mode === "unlimited" && !S.recorded) {
       S.recorded = true;
       stats.unlimited.runs++;
       stats.unlimited.best = Math.max(stats.unlimited.best, total);
+      if (PF) PF.record("maple", total, `${fmt(total)} pts`);
     }
     store.set("stats", stats);
   }
 
   function shareText() {
     const row = S.picks.map((p) => (p.correct ? TIERS[p.tier].emoji : "⬛")).join("");
-    const head = S.mode === "daily" ? `Avdle Daily #${E.dailyNumber(S.dailyKey)}` : "Avdle Infinite";
+    const head = S.mode === "daily" ? `Avdle Daily #${E.dailyNumber(S.dailyKey)}` : "Avdle · Maple";
     const url = /^https?:/.test(location.href) ? `\n${location.origin}${location.pathname}` : "";
     return `${head} · ${fmt(runScore())} pts\n${row}${url}`;
   }
@@ -1167,7 +1221,7 @@
     $("#runInfo").hidden = true;
     requestDraw();
 
-    $("#campEyebrow").textContent = S.mode === "daily" ? `Daily #${E.dailyNumber(S.dailyKey)} · expedition logged` : `Infinite · expedition ${S.runNo}`;
+    $("#campEyebrow").textContent = S.mode === "daily" ? `Daily #${E.dailyNumber(S.dailyKey)} · expedition logged` : `Maple · game ${S.runNo}`;
     $("#campScore").textContent = `${fmt(runScore())} pts`;
     $("#campEmoji").textContent = S.picks.map((p) => (p.correct ? TIERS[p.tier].emoji : "⬛")).join(" ");
 
@@ -1191,7 +1245,7 @@
         toast("Couldn't share from here.");
       }
     });
-    btn(S.mode === "unlimited" ? "Next expedition" : "Play Infinite mode", false, startUnlimited);
+    btn(S.mode === "unlimited" ? "Play again" : "Play Maple", false, startUnlimited);
     btn("Home", false, showHome);
 
     const list = $("#campList");
@@ -1240,6 +1294,7 @@
   // Home
   // =====================================================================
   function showHome() {
+    S.surprise = null;
     if (MP.creds) mpLeave(true);
     stopTimer();
     clearInterval(cdId);
@@ -1262,6 +1317,17 @@
     if (dailyDone(dst)) $("#dailyDesc").textContent = `Done: ${fmt(dailyTotal(key))} pts. Tap to see your results.`;
     else if (dn > 0) $("#dailyDesc").textContent = `In progress: ${dn} of 11 answered. Tap to resume.`;
     else $("#dailyDesc").textContent = "5 countries, 3 people and 3 dates. Same for everyone, new every day.";
+    // today's progress, one dot per question
+    const dots = (id, list, total, ok) => {
+      const box = $(id);
+      if (!box) return;
+      box.replaceChildren();
+      for (let i = 0; i < total; i++) box.append(el("b", i < list.length ? (ok(list[i]) ? "hit" : "miss") : ""));
+    };
+    dots("#ddPlaces", dst.places, 5, (p) => p.correct);
+    dots("#ddPeople", dst.people, 3, (p) => p.correct);
+    dots("#ddYears", dst.years, 3, (r) => r.points > 0);
+    paintMe();
 
     const fams = [...new Set(Object.keys(E.FAMILIES).map((f) => E.FAMILY_LABEL[f]))];
     $("#topics").textContent = `${fmt(E.POOL.length)} prompts across ${fams.join(", ").toLowerCase()}, plus over 3,000 famous people.`;
@@ -1351,6 +1417,8 @@
       $("#mpStatus").textContent = m.msg;
       toast(m.msg);
     } else if (m.t === "joined") {
+      const ph = window.PartyHook;
+      if (ph && AVDLE_CATS[ph.g] && ph.onCode) ph.onCode(m.code);
       MP.creds = { code: m.code, id: m.id, token: m.token };
       mpSaveCreds(MP.creds);
       history.replaceState(null, "", `?room=${m.code}`);
@@ -1413,13 +1481,8 @@
     $("#mpBack").hidden = false;
     $("#mpOffline").hidden = canMulti;
     $("#mpCreate").disabled = $("#mpJoin").disabled = !canMulti;
-    $("#mpName").value = store.get("name", "");
-    const drawCreate = () =>
-      renderRoomSettings($("#createSettings"), roomDefaults(), true, (st) => {
-        store.set("roomSettings", st);
-        drawCreate();
-      });
-    drawCreate();
+    $("#mpName").value = (PF && PF.name()) || store.get("name", "");
+    drawLobby();
     if (code) $("#mpCode").value = String(code).toUpperCase().slice(0, 4);
     ($("#mpName").value ? $("#mpCode").value ? $("#mpJoin") : $("#mpCreate") : $("#mpName")).focus();
   }
@@ -1447,9 +1510,8 @@
     }
     const isHost = r.host === MP.me;
     renderRoomSettings($("#roomSettings"), r.settings, isHost, (st) => {
-      store.set("roomSettings", st);
       mpSend({ t: "settings", settings: st });
-    });
+    }, (r.settings.cats || []).length === 1);
     if ((r.settings.cats || []).includes("people")) loadPeople().catch(() => {});
     $("#mpStart").hidden = !isHost;
     $("#mpWaitHost").hidden = isHost;
@@ -1459,19 +1521,253 @@
   function mpName() {
     const n = $("#mpName").value.trim().slice(0, 20) || "Explorer";
     store.set("name", n);
+    if (PF && $("#mpName").value.trim()) PF.setName(n);
     return n;
   }
+  // ---------- Play with friends: tick one game or several, set each up, then create (or join any code) ----------
+  // One game: that game's own room. Several: a game night (js/party.js) that plays them one after another.
+  const LOBBY_GAMES = [
+    ["maple", "🍁", "Maple", "Pin the country", "#d8402c"],
+    ["lifle", "★", "Lifle", "Who lived here?", "#5b3fb0"],
+    ["dates", "📅", "Dates", "Guess the year", "#2a6fc0"],
+    ["warpath", "⚔", "Warpath", "Guess the year, fight", "#07080c"],
+    ["kbc", "₹", "Crorepati", "KBC-style quiz", "#0d1550"],
+    ["cricketle", "🏏", "Cricketle", "Cricket trivia", "#3f8a2a"],
+    ["footble", "⚽", "Footble", "Football trivia", "#1e9b52"],
+  ];
+  const LOBBY_LEDE = {
+    maple: "Everyone pins a country for the same prompts. Rarer right answers score more.",
+    lifle: "Everyone sees the same birth and death pins. Name the person.",
+    dates: "Everyone gets the same moments in history. The closer your year, the more you score.",
+    warpath: "Same moments, same enemies. The closer your year, the harder you hit.",
+    kbc: "Anyone with the code can join. Same 17 questions for everyone; if you're out, watch the others or leave.",
+    cricketle: "Everyone bats the same balls: same questions, same order. Most runs wins.",
+    footble: "Everyone gets the same chances: same questions, same order. Most points wins.",
+  };
+  const AVDLE_CATS = { maple: ["places"], lifle: ["people"], dates: ["years"] };
+  const GAME_NAME = Object.fromEntries(LOBBY_GAMES.map((x) => [x[0], x[2]]));
+  const lobbyPicked = () => {
+    const l = store.get("lobbyGames", [store.get("lobbyGame", "maple")]).filter((g) => GAME_NAME[g]);
+    return l.length ? l : ["maple"];
+  };
+  function lobbySettings(g) {
+    const st = roomDefaults();
+    st.cats = (AVDLE_CATS[g] || ["places"]).slice();
+    return st;
+  }
+  // a row of choices; options are [value, label, note?]
+  function lobbySeg(box, title, opts, value, onPick) {
+    const g = el("div", "set-group");
+    g.append(el("p", "set-label", title));
+    const seg = el("div", "seg" + (opts.some((o) => o[2]) ? " seg-wide" : ""));
+    for (const [v, label, desc] of opts) {
+      const b = el("button", "seg-btn" + (v === value ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(v === value));
+      b.append(el("span", "seg-name", label));
+      if (desc) b.append(el("span", "seg-desc", desc));
+      b.addEventListener("click", () => v !== value && onPick(v));
+      seg.append(b);
+    }
+    g.append(seg);
+    box.append(g);
+  }
+  // one game's own settings
+  function gameSettings(box, g) {
+    if (AVDLE_CATS[g]) {
+      renderRoomSettings(box, lobbySettings(g), true, (st) => {
+        const { cats, ...rest } = st;
+        store.set("roomSettings", { ...store.get("roomSettings", {}), ...rest });
+        drawLobby();
+      }, true);
+    } else if (g === "warpath") {
+      const W = window.Warpath;
+      const s = { rounds: 7, level: 2, timer: 30, ...store.get("wpRoom", {}) };
+      const set = (k) => (v) => {
+        store.set("wpRoom", { ...s, [k]: v });
+        drawLobby();
+      };
+      lobbySeg(box, "Number of questions", [5, 7, 10, 15, 20].map((n) => [n, String(n)]), s.rounds, set("rounds"));
+      lobbySeg(box, "Difficulty", [1, 2, 3, 4, 5].map((v) => [v, W ? W.LEVEL_NAMES[v] : String(v)]), s.level, set("level"));
+      lobbySeg(box, "Time per moment", TIMER_OPTS, s.timer, set("timer"));
+    } else if (g === "kbc") {
+      const s = { mode: "normal", ...store.get("kbcRoom", {}) };
+      lobbySeg(box, "Questions", [["normal", "Normal", "Easy to hard, like the show"], ["tough", "Tough", "Hard from the start"]], s.mode, (v) => {
+        store.set("kbcRoom", { ...s, mode: v });
+        drawLobby();
+      });
+    } else {
+      const api = window.SportsQuiz && window.SportsQuiz.games[g];
+      if (!api || !api.setup) return;
+      const su = api.setup();
+      const s = su.settings;
+      for (const f of su.fields) {
+        const pick = (v) => {
+          su.save({ [f.key]: v });
+          drawLobby();
+        };
+        if (f.type === "select" && f.options.length > 5) {
+          const w = el("div", "set-group");
+          w.append(el("p", "set-label", f.label));
+          const sel = document.createElement("select");
+          sel.className = "lobby-select";
+          for (const [v, label, note] of f.options) {
+            const o = document.createElement("option");
+            o.value = v;
+            o.textContent = note ? `${label} · ${note}` : label;
+            if (v === s[f.key]) o.selected = true;
+            sel.append(o);
+          }
+          sel.addEventListener("change", () => su.save({ [f.key]: sel.value }));
+          w.append(sel);
+          box.append(w);
+        } else if (f.type === "select") lobbySeg(box, f.label, f.options.map(([v, l]) => [v, l]), s[f.key], pick);
+        else {
+          const v = +s[f.key];
+          const opts = (f.presets || []).map(([n, l]) => [n, l]);
+          lobbySeg(box, `${f.label}${f.note ? ` · ${f.note(v)}` : ""}`, opts, v, pick);
+          // or any number
+          const own = el("input", "lobby-num");
+          own.type = "number";
+          own.min = f.min;
+          own.max = f.max;
+          own.placeholder = "Custom";
+          own.setAttribute("aria-label", f.label + ": custom");
+          if (!opts.some((o) => o[0] === v)) own.value = v;
+          own.addEventListener("change", () => {
+            const n = Math.max(f.min, Math.min(f.max, Math.round(+own.value || 0)));
+            if (n) pick(n);
+          });
+          box.lastChild.querySelector(".seg").append(own);
+        }
+      }
+    }
+  }
+  function drawLobby() {
+    const picked = lobbyPicked();
+    const list = $("#lobbyGames");
+    list.replaceChildren();
+    for (const [id, icon, name, sub, color] of LOBBY_GAMES) {
+      const on = picked.includes(id);
+      const b = el("button", "lg" + (on ? " on" : ""));
+      b.type = "button";
+      b.setAttribute("role", "checkbox");
+      b.setAttribute("aria-checked", String(on));
+      const i = el("i", null, icon);
+      i.style.setProperty("--lg", color);
+      const n = on && picked.length > 1 ? el("em", "lg-n", String(picked.indexOf(id) + 1)) : null;
+      b.append(i, el("b", null, name), el("small", null, sub));
+      if (n) b.append(n);
+      b.addEventListener("click", () => {
+        // tick to add (played in the order you tick them), tick again to drop; at least one stays
+        const next = on ? picked.filter((g) => g !== id) : [...picked, id];
+        if (!next.length) return;
+        store.set("lobbyGames", next);
+        drawLobby();
+      });
+      list.append(b);
+    }
+    const many = picked.length > 1;
+    $("#lobbyLede").textContent = many
+      ? `Game night: ${picked.map((g) => GAME_NAME[g]).join(", then ")}. One room, one game after another; the winner of each game gets the most points.`
+      : LOBBY_LEDE[picked[0]];
+    $("#mpCreate").textContent = many ? `Create a game night · ${picked.length} games` : "Create a room";
+    const box = $("#createSettings");
+    box.replaceChildren();
+    for (const g of picked) {
+      const sec = el("section", "lobby-sec");
+      const head = el("h4", "lobby-sec-h");
+      const meta = LOBBY_GAMES.find((x) => x[0] === g);
+      const ic = el("i", null, meta[1]);
+      ic.style.setProperty("--lg", meta[4]);
+      head.append(ic, el("span", null, many ? `${picked.indexOf(g) + 1}. ${meta[2]}` : `${meta[2]} settings`));
+      const body = el("div", "lobby-sec-body");
+      sec.append(head, body);
+      gameSettings(body, g);
+      box.append(sec);
+    }
+  }
+
+  // ---------- opening and closing each game's room (used here and by game night) ----------
+  const myName = () => (PF && PF.name()) || store.get("name", "") || "Explorer";
+  function openGameRoom(g, code) {
+    const auto = code ? "join" : "create";
+    if (AVDLE_CATS[g]) {
+      if (!canMulti) return toast("Rooms need the Avdle server.");
+      if (MP.creds) mpLeave(true);
+      showLobby();
+      const name = myName();
+      $("#mpStatus").textContent = code ? "Joining…" : "Creating room…";
+      return mpConnect(() => mpSend(code ? { t: "join", code, name } : { t: "create", name, settings: lobbySettings(g) }));
+    }
+    if (g === "warpath") return openWarpath({ room: true, settings: store.get("wpRoom", {}), code, auto });
+    if (g === "kbc") {
+      if (!window.KBC) return;
+      const s = { mode: "normal", ...store.get("kbcRoom", {}) };
+      return code ? window.KBC.open({ join: code, auto: true }) : window.KBC.open({ mode: s.mode, party: true });
+    }
+    const api = window.SportsQuiz && window.SportsQuiz.games[g];
+    if (api) api.open({ room: code || true, auto });
+  }
+  function exitGameRoom(g) {
+    if (AVDLE_CATS[g]) {
+      if (MP.creds) mpLeave(true);
+      return showHome();
+    }
+    if (g === "warpath") return window.WarpathUI && window.WarpathUI.exit();
+    if (g === "kbc") return window.KBC && window.KBC.close(true);
+    const api = window.SportsQuiz && window.SportsQuiz.games[g];
+    if (api && api.exit) api.exit();
+  }
+  window.PartyGames = { open: openGameRoom, exit: exitGameRoom, name: (g) => GAME_NAME[g], icon: (g) => (LOBBY_GAMES.find((x) => x[0] === g) || [])[1] };
+
+  // which game a code belongs to: ask both room servers
+  function probe(path, code) {
+    return new Promise((res) => {
+      let ws;
+      const done = (v) => {
+        clearTimeout(t);
+        try {
+          ws.close();
+        } catch {}
+        res(v);
+      };
+      const t = setTimeout(() => done(null), 4000);
+      try {
+        ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+      } catch {
+        return done(null);
+      }
+      ws.onopen = () => ws.send(JSON.stringify({ t: "probe", code }));
+      ws.onmessage = (e) => {
+        try {
+          const m = JSON.parse(e.data);
+          if (m.t === "probe") done(m.game || null);
+        } catch {}
+      };
+      ws.onerror = () => done(null);
+    });
+  }
   $("#mpCreate").addEventListener("click", () => {
-    const name = mpName();
-    $("#mpStatus").textContent = "Creating room…";
-    mpConnect(() => mpSend({ t: "create", name, settings: roomDefaults() }));
+    mpName();
+    const picked = lobbyPicked();
+    if (picked.length > 1) return window.Party && window.Party.create(picked);
+    openGameRoom(picked[0]);
   });
-  $("#mpJoin").addEventListener("click", () => {
+  $("#mpJoin").addEventListener("click", async () => {
     const code = $("#mpCode").value.trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(code)) return toast("Room codes are 4 letters.");
-    const name = mpName();
-    $("#mpStatus").textContent = "Joining…";
-    mpConnect(() => mpSend({ t: "join", code, name }));
+    if (!canMulti) return toast("Rooms need the Avdle server.");
+    mpName();
+    $("#mpStatus").textContent = "Finding the room…";
+    const [k, a] = await Promise.all([probe("/ws-kbc", code), probe("/ws", code)]);
+    $("#mpStatus").textContent = "";
+    if (k === "party") return window.Party && window.Party.join(code);
+    if (k === "imposter") return window.Imposter && window.Imposter.open({ room: code });
+    if (k) return openGameRoom(k, code);
+    if (a === "warpath") return openGameRoom("warpath", code);
+    if (a) return openGameRoom("maple", code); // a map room: its own settings say what it plays
+    toast("No room with that code. Check it and try again.");
   });
   $("#mpCode").addEventListener("keydown", (ev) => ev.key === "Enter" && $("#mpJoin").click());
   $("#mpName").addEventListener("keydown", (ev) => ev.key === "Enter" && ($("#mpCode").value ? $("#mpJoin") : $("#mpCreate")).click());
@@ -1499,7 +1795,7 @@
     ["hard", "Hard", "Deep cuts for experts"],
   ];
   const TIMER_OPTS = [0, 20, 30, 45, 60, 90].map((t) => [t, t ? `${t} s` : "No clock"]);
-  function renderRoomSettings(box, st, editable, onChange) {
+  function renderRoomSettings(box, st, editable, onChange, fixed) {
     box.replaceChildren();
     const group = (title, opts, key, wide) => {
       const g = el("div", "set-group");
@@ -1519,11 +1815,13 @@
       box.append(g);
     };
     const cats = Array.isArray(st.cats) && st.cats.length ? st.cats : ["places"];
-    // 1. what to play: one kind, or tick several for a random mix
-    const g = el("div", "set-group");
-    g.append(el("p", "set-label", cats.length > 1 ? `What to play · a random mix of ${cats.length}` : "What to play · tick more than one for a random mix"));
-    g.append(catPicker(cats, editable, (next) => onChange({ ...st, cats: next })));
-    box.append(g);
+    // 1. what to play (only for a mix; Maple, Lifle and Dates rooms are one kind)
+    if (!fixed) {
+      const g = el("div", "set-group");
+      g.append(el("p", "set-label", cats.length > 1 ? `What to play · a random mix of ${cats.length}` : "What to play · tick more than one for a random mix"));
+      g.append(catPicker(cats, editable, (next) => onChange({ ...st, cats: next })));
+      box.append(g);
+    }
     group("Number of questions", ROUNDS_OPTS, "rounds");
     if (cats.includes("people")) group("How famous are the people?", LEVEL_OPTS, "level", true);
     if (cats.includes("years")) group("How hard are the dates?", YEAR_LEVEL_OPTS, "yearLevel", true);
@@ -1712,6 +2010,8 @@
 
     const ranked = [...r.players].sort((a, b) => b.score - a.score);
     const top = ranked[0]?.score ?? 0;
+    const ph = window.PartyHook;
+    if (ph && AVDLE_CATS[ph.g] && ph.onDone && mpMe()) ph.onDone({ value: mpMe().score, label: `${fmt(mpMe().score)} pts` });
     const winners = ranked.filter((p) => p.score === top);
     $("#mpOverWinner").textContent =
       ranked.length < 2 ? `${fmt(top)} pts` : winners.length > 1 ? "It's a tie!" : winners[0].id === MP.me ? "You win! 🏆" : `${winners[0].name} wins! 🏆`;
@@ -1853,13 +2153,17 @@
     ["rising", "↗", "Rising", "Starts easy and ends hard."],
   ];
   function choosePeople(infinite) {
-    const inf = infinite === true;
-    choose(
-      inf ? "∞ Who lived here? · difficulty" : "Who lived here? · difficulty",
-      PEOPLE_LEVELS.map(([lv, icon, name, desc]) => ({ icon, name: name + (lv === store.get("peopleLevel", "rising") ? " · last time" : ""), desc, go: () => navigate(() => startPeople(lv, inf)) }))
-    );
+    chooseSetup({
+      title: "★ Lifle",
+      lede: "Two pins and two dates: where someone was born and where they died. Name the person.",
+      key: "lenLifle",
+      endless: infinite === true,
+      levels: PEOPLE_LEVELS,
+      level: store.get("peopleLevel", "rising"),
+      go: (n, lv) => navigate(() => startPeople(lv, n === 0, n)),
+    });
   }
-  async function startPeople(level, infinite) {
+  async function startPeople(level, infinite, n) {
     if (typeof level === "string") store.set("peopleLevel", level);
     level = store.get("peopleLevel", "rising");
     hideAllPanels();
@@ -1875,7 +2179,8 @@
     S.runNo = stats.people.runs + 1;
     S.daily = null;
     S.peopleInfinite = infinite === true;
-    S.people = P.draw(Math.random, S.peopleInfinite ? 1 : 5, new Set(SEEN_PEOPLE.ids()), level);
+    const count = typeof n === "number" && n > 0 ? n : store.get("lenLifle", 5) || 5;
+    S.people = P.draw(Math.random, S.peopleInfinite ? 1 : count, new Set(SEEN_PEOPLE.ids()), level);
     S.picks = [];
     S.idx = 0;
     showPerson();
@@ -1899,9 +2204,14 @@
     $("#modeLabel").textContent = modeLabel();
     updateScore();
     $("#promptCount").textContent = count;
-    $("#promptFamily").textContent = "Who lived here?";
+    $("#promptFamily").textContent = "Lifle";
     $("#promptText").textContent = "Who was born at ★ and died at ✝?";
-    $("#promptNote").textContent = `${P.dateText(clue.born)} – ${P.dateText(clue.died)} · lived to ${P.age(clue)}`;
+    const note = $("#promptNote");
+    note.replaceChildren();
+    const line = el("span", "ln-bar");
+    line.append(el("i"), el("em", null, `lived to ${P.age(clue)}`));
+    note.append(el("span", "ln-b", `★ ${P.dateText(clue.born)}`), line, el("span", "ln-d", `✝ ${P.dateText(clue.died)}`));
+    $("#promptCard").classList.add("life");
     $("#promptCard").hidden = false;
     const input = $("#guessInput");
     input.value = "";
@@ -1977,6 +2287,7 @@
     if (S.mode === "mix") {
       S.mixLog.push({ kind: "people", id: p.id, points: pick.points });
       updateScore();
+      if (S.surprise) return showPersonReveal(p, pick, "Next surprise 🎲", S.surprise.onNext, ["Back home", S.surprise.onStop]);
       return showPersonReveal(p, pick, "Next question", nextMix, ["Stop", showHome]);
     }
     if (S.daily) store.set("dailyPeople." + S.daily, S.picks);
@@ -2093,6 +2404,7 @@
       stats.people.runs++;
       stats.people.best = Math.max(stats.people.best, runScore());
       store.set("stats", stats);
+      if (PF) PF.record("lifle", runScore(), `${fmt(runScore())} pts`);
     }
     S.phase = "idle";
     paint = { tiers: null, pick: null, pickTier: null };
@@ -2103,7 +2415,7 @@
     $("#countdown").textContent = "";
     requestDraw();
 
-    $("#campEyebrow").textContent = `Who lived here? · game ${S.runNo}`;
+    $("#campEyebrow").textContent = `Lifle · game ${S.runNo}`;
     $("#campScore").textContent = `${fmt(runScore())} pts`;
     $("#campEmoji").textContent = S.picks.map((p) => (p.correct ? P.TIERS[p.tier].emoji : "⬛")).join(" ");
     const actions = $("#campActions");
@@ -2117,7 +2429,7 @@
     btn("Share", false, async () => {
       const row = S.picks.map((p) => (p.correct ? P.TIERS[p.tier].emoji : "⬛")).join("");
       const url = /^https?:/.test(location.href) ? `\n${location.origin}${location.pathname}` : "";
-      const text = `Avdle · Who lived here? · ${fmt(runScore())} pts\n${row}${url}`;
+      const text = `Avdle · Lifle · ${fmt(runScore())} pts\n${row}${url}`;
       try {
         if (navigator.share && matchMedia("(pointer: coarse)").matches) await navigator.share({ text });
         else {
@@ -2252,6 +2564,7 @@
     unlimited: startUnlimited,
     people: choosePeople,
     friends: () => showLobby(),
+    surprise: () => surprise(1),
     infinite: () => showHowTo("infinite", startInfinite),
     practice: startPractice,
   };
@@ -2263,8 +2576,10 @@
     $("#menuDlg").close();
     const go = b.dataset.go;
     if (go === "help") showHowTo(currentHowTo());
-    else if (go === "settings") $("#settingsBtn").click();
-    else if (go === "infinite") chooseInfinite();
+    else if (go === "getapp") $("#getAppBtn").click();
+    else if (go === "infinite" || go === "maple") chooseMaple();
+    else if (go === "surprise") navigate(() => surprise(1));
+    else if (go === "profile") showProfile();
     else if (go === "people") choosePeople();
     else if (go === "friends") navigate(() => showLobby());
     else if (GO[go]) navigate(GO[go]);
@@ -2293,30 +2608,71 @@
 
   function applyTheme() {
     document.documentElement.dataset.theme = settings.night ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]').content = settings.night ? "#121826" : "#ffffff";
+    document.querySelector('meta[name="theme-color"]').content = settings.night ? "#0e0f12" : "#f4f2ed";
+    $("#themeBtn").setAttribute("aria-label", settings.night ? "Switch to light mode" : "Switch to dark mode");
     readTheme();
     requestDraw();
   }
 
-  $("#helpBtn").addEventListener("click", () => showHowTo(currentHowTo()));
-  $("#settingsBtn").addEventListener("click", () => {
-    $("#optNames").checked = settings.names;
-    $("#optBorders").checked = settings.borders;
-    $("#optTimer").checked = settings.timer;
-    $("#optNight").checked = settings.night;
-    $("#settingsDlg").showModal();
+  // ? opens how to play; pressing it again closes it
+  $("#helpBtn").addEventListener("click", () => ($("#howto").hidden ? showHowTo(currentHowTo()) : ($("#howto").hidden = true)));
+  $("#themeBtn").addEventListener("click", () => {
+    settings.night = !settings.night;
+    store.set("theme", settings.night ? "dark" : "light");
+    applyTheme();
   });
-  for (const [id, key] of [["optNames", "names"], ["optBorders", "borders"], ["optTimer", "timer"], ["optNight", "night"]])
-    $("#" + id).addEventListener("change", (ev) => {
-      settings[key] = ev.target.checked;
-      store.set("settings", settings);
-      if (key === "night") applyTheme();
-      if (S.phase === "pick") {
-        renderPick();
-        if (key === "timer") startTimer();
-      }
-      requestDraw();
-    });
+
+  // =====================================================================
+  // Your profile: a username for every room, and your best in each game
+  // =====================================================================
+  const PF = window.Profile;
+  const initial = (n) => (n ? [...n.trim()][0].toUpperCase() : "?");
+  function paintMe() {
+    const n = PF ? PF.name() : "";
+    $("#meInitial").textContent = initial(n);
+    $("#profileBtn").classList.toggle("set", !!n);
+    $("#profileBtn").title = n ? `${n}: your profile` : "Your profile";
+    $("#homeKicker").textContent = n ? `Hi, ${n}` : "Pick a game";
+  }
+  function showProfile() {
+    const dlg = $("#profileDlg");
+    const inp = $("#profName");
+    inp.value = PF ? PF.name() : "";
+    $("#profAv").textContent = initial(inp.value);
+    const ul = $("#profBests");
+    ul.replaceChildren();
+    let games = 0, total = 0, bests = 0;
+    for (const [g, label, icon] of PF ? PF.GAMES : []) {
+      const b = PF.get(g);
+      const n = PF.played(g);
+      total += n;
+      if (n) games++;
+      if (b) bests++;
+      const li = el("div", "pt-row" + (b ? "" : " none"));
+      li.setAttribute("role", "row");
+      const gname = el("span", "pt-game");
+      gname.append(el("i", null, icon), el("span", null, label));
+      li.append(gname, el("b", "pt-best", b ? b.label : "–"), el("span", "pt-n", n ? fmt(n) : "–"), el("span", "pt-at", b && b.at ? new Date(b.at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "–"));
+      ul.append(li);
+    }
+    const stats = $("#profStats");
+    stats.replaceChildren();
+    for (const [v, k] of [[total, "played"], [`${games}/7`, "games tried"], [bests, "bests"]]) {
+      const s = el("div", "ps");
+      s.append(el("b", null, typeof v === "number" ? fmt(v) : v), el("span", null, k));
+      stats.append(s);
+    }
+    dlg.showModal();
+    if (!inp.value) setTimeout(() => inp.focus(), 50);
+  }
+  $("#profName").addEventListener("input", (e) => ($("#profAv").textContent = initial(e.target.value)));
+  $("#profileDlg").addEventListener("close", () => {
+    if (!PF) return;
+    PF.setName($("#profName").value);
+    if ($("#profName").value.trim()) store.set("name", PF.name());
+  });
+  $("#profileBtn").addEventListener("click", showProfile);
+  if (PF) PF.onChange(paintMe);
 
   $("#homeBtn").addEventListener("click", () => navigate(showHome));
   $("#playDaily").addEventListener("click", startDaily);
@@ -2396,6 +2752,7 @@
     f(WP().fromAst(S.yearAst));
   });
   function showYearQuestion(clue, countLabel, onLock) {
+    $("#promptCard").classList.remove("life");
     stopTimer();
     S.sel = null;
     S.phase = "year";
@@ -2577,7 +2934,136 @@
     draw();
     dlg.showModal();
   }
-  async function startMix(cats) {
+  // Maple: a game of five prompts, or endless
+  function chooseMaple() {
+    chooseSetup({
+      title: "🍁 Maple",
+      lede: "Pin a country that fits the prompt. The less obvious your answer, the more it scores.",
+      key: "lenMaple",
+      go: (n) => navigate(() => (n ? showHowTo("countries", () => startUnlimited(n)) : showHowTo("infinite", startInfinite))),
+    });
+  }
+
+  // One sheet to set a game up: how hard (if the game has levels) and how many questions:
+  // 5, 10, 20, any number you type, or endless (0). Remembers what you picked last time.
+  function chooseSetup(o) {
+    const dlg = $("#chooseDlg");
+    $("#chooseTitle").textContent = o.title;
+    const list = $("#chooseList");
+    let n = o.endless ? 0 : store.get(o.key, 5);
+    if (typeof n !== "number" || n < 0) n = 5;
+    let lv = o.level;
+    const draw = () => {
+      list.replaceChildren();
+      if (o.lede) list.append(el("p", "setup-lede", o.lede));
+      if (o.levels) {
+        const f = el("div", "setup-field");
+        f.append(el("div", "setup-label", "How famous?"));
+        const row = el("div", "setup-seg setup-levels");
+        for (const [v, icon, name, desc] of o.levels) {
+          const b = el("button", "setup-chip" + (v === lv ? " on" : ""));
+          b.type = "button";
+          b.title = desc;
+          b.setAttribute("aria-pressed", String(v === lv));
+          b.append(el("b", null, name), el("small", null, icon));
+          b.addEventListener("click", () => {
+            lv = v;
+            draw();
+          });
+          row.append(b);
+        }
+        f.append(row, el("p", "setup-hint", o.levels.find((x) => x[0] === lv)[3]));
+        list.append(f);
+      }
+      const f = el("div", "setup-field");
+      f.append(el("div", "setup-label", "How many questions?"));
+      const row = el("div", "setup-seg");
+      const presets = [5, 10, 20];
+      for (const v of presets) {
+        const b = el("button", "setup-chip" + (v === n ? " on" : ""), String(v));
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(v === n));
+        b.addEventListener("click", () => {
+          n = v;
+          draw();
+        });
+        row.append(b);
+      }
+      // any number: type it in
+      const custom = n > 0 && !presets.includes(n);
+      const wrap = el("label", "setup-chip setup-custom" + (custom ? " on" : ""));
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.min = "1";
+      inp.max = "100";
+      inp.inputMode = "numeric";
+      inp.placeholder = "Custom";
+      inp.setAttribute("aria-label", "Custom number of questions");
+      if (custom) inp.value = String(n);
+      inp.addEventListener("input", () => {
+        const v = Math.max(1, Math.min(100, Math.round(+inp.value || 0)));
+        if (inp.value !== "" && v) {
+          n = v;
+          row.querySelectorAll(".setup-chip").forEach((c) => c.classList.toggle("on", c === wrap));
+          playBtn.textContent = label();
+        }
+      });
+      inp.addEventListener("focus", () => {
+        if (!custom && inp.value === "") inp.value = String(n > 0 ? n : 15);
+        inp.dispatchEvent(new Event("input"));
+      });
+      wrap.append(inp);
+      row.append(wrap);
+      const inf = el("button", "setup-chip setup-inf" + (n === 0 ? " on" : ""), "∞ Endless");
+      inf.type = "button";
+      inf.setAttribute("aria-pressed", String(n === 0));
+      inf.addEventListener("click", () => {
+        n = 0;
+        draw();
+      });
+      row.append(inf);
+      f.append(row, el("p", "setup-hint", n === 0 ? "One after another, each answer shown straight away. Stop whenever you like." : `${n} question${n === 1 ? "" : "s"}, then every answer and your score.`));
+      list.append(f);
+      const label = () => (n === 0 ? "Play endless ▶" : `Play ${n} ▶`);
+      const playBtn = el("button", "btn primary wide setup-go", label());
+      playBtn.type = "button";
+      playBtn.addEventListener("click", () => {
+        if (n > 0) store.set(o.key, n);
+        if (o.levels) store.set("peopleLevel", lv);
+        dlg.close();
+        o.go(n, lv);
+      });
+      list.append(playBtn);
+    };
+    draw();
+    dlg.showModal();
+  }
+
+  // Surprise me: one question from a random game, in that game's own screen, then the next
+  const SURPRISE = ["maple", "lifle", "warpath", "kbc", "cricketle", "footble"];
+  let lastSurprise = null;
+  function surprise(n) {
+    const ok = (g) =>
+      g === "maple" || g === "lifle" || (g === "warpath" && window.WarpathUI) || (g === "kbc" && window.KBC) || (window.SportsQuiz && window.SportsQuiz.games[g]);
+    const pool = SURPRISE.filter((g) => g !== lastSurprise && ok(g));
+    const g = pool[Math.floor(Math.random() * pool.length)];
+    lastSurprise = g;
+    const s = {
+      n,
+      onNext: () => surprise(n + 1),
+      onStop: () => {
+        lastSurprise = null;
+        showHome();
+      },
+    };
+    if (g === "maple" || g === "lifle") return startMix([g === "maple" ? "places" : "people"], s);
+    showHome(); // a clean Avdle behind the game
+    if (g === "warpath") return window.WarpathUI.open({ surprise: s });
+    if (g === "kbc") return window.KBC.open({ surprise: s });
+    window.SportsQuiz.games[g].open({ surprise: s });
+  }
+
+  async function startMix(cats, sur) {
     if (cats.includes("people") && !P.LIST) {
       toast("Loading famous people…");
       try {
@@ -2591,10 +3077,12 @@
     S.mode = "mix";
     S.cats = cats;
     S.mixLog = [];
+    S.surprise = sur || null;
     nextMix();
   }
   function nextMix() {
     const n = S.mixLog.length + 1;
+    const qLabel = (kind) => (S.surprise ? `🎲 Surprise · question ${S.surprise.n}` : `∞ Question ${n} · ${kind}`);
     const done = (kind) => new Set(S.mixLog.filter((x) => x.kind === kind).map((x) => x.id));
     // random kind, but not the same one three times running
     let kind = S.cats[Math.floor(Math.random() * S.cats.length)];
@@ -2609,16 +3097,16 @@
       $("#runInfo").hidden = false;
       $("#zoomCtl").hidden = false;
       showPrompt();
-      $("#promptCount").textContent = `∞ Question ${n} · 🌍 country`;
+      $("#promptCount").textContent = qLabel("🌍 country");
     } else if (kind === "people") {
       const person = P.draw(Math.random, 1, new Set([...SEEN_PEOPLE.ids(), ...done("people")]), store.get("peopleLevel", "rising"))[0];
       S.people = [person];
       S.idx = 0;
       S.picks = [];
-      showPersonClue(P.clue(person), `∞ Question ${n} · ★ person`);
+      showPersonClue(P.clue(person), qLabel("★ person"));
     } else {
       const ev = WP().draw(Math.random, 1, store.get("yearLevel", 2), done("years"))[0];
-      showYearQuestion(WP().clue(ev), `∞ Question ${n} · 📅 date`, (y) => {
+      showYearQuestion(WP().clue(ev), qLabel("📅 date"), (y) => {
         const res = { ...WP().judge(ev, y), guess: y };
         S.mixLog.push({ kind: "years", id: ev.id, points: res.points });
         showYearResult(ev, res, "Next question", nextMix, ["Stop", showHome]);
@@ -2646,7 +3134,7 @@
   const HOWTO = {
     countries: {
       eyebrow: "How to play",
-      title: "Pin the country",
+      title: "Maple: pin the country",
       steps: [
         ["read", "Read the prompt", "“Pin a country the Danube flows through.”"],
         ["pin", "Drop your pin", "Any right answer scores. Tap, zoom, and lock it in."],
@@ -2655,7 +3143,7 @@
       extra: true,
     },
     infinite: {
-      eyebrow: "∞ Infinite mode",
+      eyebrow: "∞ Maple · endless",
       title: "Pin the country, forever",
       steps: [
         ["read", "Read the prompt", "“Pin a country the Danube flows through.”"],
@@ -2666,7 +3154,7 @@
     },
     people: {
       eyebrow: "How to play",
-      title: "Who lived here?",
+      title: "Lifle",
       steps: [
         ["people", "Two markers", "★ is where a famous person was born, ✝ where they died, with the dates."],
         ["type", "Type their name", "The surname is enough and small typos are fine. A famous shared surname needs the first name too."],
@@ -2721,11 +3209,11 @@
     return "countries";
   }
   const HOWTO_TABS = [
-    ["countries", "🌍 Countries"],
+    ["countries", "🍁 Maple"],
     ["daily", "📆 Today's Avdle"],
-    ["people", "★ Who lived here?"],
+    ["people", "★ Lifle"],
     ["dates", "📅 Dates"],
-    ["infinite", "∞ Infinite"],
+    ["infinite", "∞ Endless"],
     ["friends", "⚑ Friends"],
     ["warpath", "⚔ Warpath"],
   ];
@@ -2840,10 +3328,10 @@
     dlg.showModal();
   }
   const openWarpath = (opts) => window.WarpathUI && window.WarpathUI.open(opts);
-  $("#playInfinite").addEventListener("click", chooseInfinite);
+  $("#playMaple").addEventListener("click", chooseMaple);
+  $("#playSurprise").addEventListener("click", () => navigate(() => surprise(1)));
   $("#dropBtn").addEventListener("click", () => (S.mode === "multi" ? mpDrop() : drop()));
   $("#playFriends").addEventListener("click", () => navigate(() => showLobby()));
-  $("#mpWarpath").addEventListener("click", () => openWarpath({ room: true }));
   $("#playPeople").addEventListener("click", choosePeople);
   $("#guessForm").addEventListener("submit", (ev) => {
     ev.preventDefault();

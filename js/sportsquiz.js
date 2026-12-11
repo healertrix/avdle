@@ -293,6 +293,80 @@
     });
   }
 
+  // ---------- sound: short made-up stings (no files), muted by the same switch as Crorepati ----------
+  const SFX = (() => {
+    const KEY = "longshot.settings";
+    let ac = null, noiseBuf = null;
+    const on = () => {
+      try {
+        return JSON.parse(localStorage.getItem(KEY) || "{}").sound === true;
+      } catch {
+        return true;
+      }
+    };
+    const setOn = (v) => {
+      try {
+        const s = JSON.parse(localStorage.getItem(KEY) || "{}");
+        s.sound = !!v;
+        localStorage.setItem(KEY, JSON.stringify(s));
+      } catch {}
+    };
+    function ctx() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ac) ac = new AC();
+      if (ac.state !== "running") ac.resume().catch(() => {});
+      return ac;
+    }
+    function tone(a, f, t, dur, type, vol, f2) {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(a.destination);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+    // a crowd: filtered noise that swells and dies away
+    function crowd(a, t, dur, vol, freq) {
+      if (!noiseBuf) {
+        noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+      s.buffer = noiseBuf;
+      s.loop = true;
+      f.type = "bandpass";
+      f.frequency.value = freq;
+      f.Q.value = 0.7;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      s.connect(f).connect(g).connect(a.destination);
+      s.start(t);
+      s.stop(t + dur + 0.05);
+    }
+    function play(kind) {
+      if (!on()) return;
+      const a = ctx();
+      if (!a) return;
+      const t = a.currentTime + 0.01;
+      if (kind === "right") {
+        tone(a, 784, t, 0.14, "triangle", 0.22);
+        tone(a, 1175, t + 0.1, 0.3, "triangle", 0.2);
+        crowd(a, t + 0.15, 1.8, 0.22, 1100);
+      } else if (kind === "wrong") {
+        tone(a, 196, t, 0.35, "square", 0.06, 130);
+        crowd(a, t + 0.1, 1.1, 0.12, 420);
+      } else if (kind === "tap") tone(a, 520, t, 0.06, "sine", 0.08);
+    }
+    return { on, setOn, play, wake: ctx };
+  })();
+
   // ---------- the game ----------
   function create(cfg) {
     const root = document.getElementById(cfg.id);
@@ -336,6 +410,7 @@
         <span class="sq-meta" data-meta></span>
         <span class="sq-score" data-score></span>
         <div class="sq-bug" data-bug hidden></div>
+        <button class="sq-x sq-snd" type="button" data-snd></button>
         <button class="sq-x" type="button" data-exit title="Back to Avdle">✕ <span>Exit</span></button>
       </header>
       <div class="sq-pop" data-pop aria-live="polite"></div>
@@ -344,6 +419,22 @@
     const canvas = $("canvas");
     const panel = $("[data-panel]");
     const top = $(".sq-top");
+    const sndBtn = $("[data-snd]");
+    const paintSnd = () => {
+      const on = SFX.on();
+      sndBtn.innerHTML = on
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+      sndBtn.setAttribute("aria-pressed", String(on));
+      sndBtn.setAttribute("aria-label", on ? "Sound on (tap to mute)" : "Sound off (tap to turn on)");
+      sndBtn.title = on ? "Mute" : "Sound on";
+    };
+    sndBtn.addEventListener("click", () => {
+      SFX.setOn(!SFX.on());
+      paintSnd();
+      if (SFX.on()) SFX.play("tap");
+    });
+    paintSnd();
     let scene = null, sceneReady = null;
     const popEl = $("[data-pop]");
     let popTimer = 0;
@@ -448,6 +539,12 @@
     }
 
     function drawQ(noPhoto) {
+      // in a room everyone gets the same written questions, in the same order
+      if (G.room) {
+        const q = G.room.order[G.room.k++ % G.room.order.length];
+        G.used.add(q.id);
+        return q;
+      }
       const cat = G.cat;
       // players: in the photos section the player picks the level; when mixed, mostly the famous ones
       // with the odd random pick to keep it fresh
@@ -600,18 +697,46 @@
         S.set("settings", settings);
         start({ ...settings }, cat);
       });
-      box.append(go);
+      // endless: the same game, but when the match ends a new one starts and the tally keeps going
+      const inf = el("button", "sq-btn big sq-inf", "∞ Endless");
+      inf.type = "button";
+      inf.title = "Never ends: a new match starts whenever one finishes. Stop when you like.";
+      inf.addEventListener("click", () => {
+        S.set("cat", cat);
+        S.set("settings", settings);
+        start({ ...settings }, cat, { endless: true });
+      });
+      const goRow = el("div", "sq-row sq-go-row");
+      goRow.append(go, inf);
+      box.append(goRow);
+      const fr = el("button", "sq-btn sq-friends", "👥 Play with friends");
+      fr.type = "button";
+      fr.addEventListener("click", () => {
+        S.set("cat", cat);
+        S.set("settings", settings);
+        showRoomJoin();
+      });
+      box.append(fr);
       setPanel(box);
     }
 
-    function start(settings, cat) {
-      G = { settings, cat, used: new Set(), st: cfg.rules.newState(settings), log: [] };
+    function start(settings, cat, o = {}) {
+      G = { settings, cat, used: new Set(), st: cfg.rules.newState(settings), log: [], endless: !!o.endless, surprise: o.surprise || null, sets: 1, room: o.room || null };
+      paintBoard();
       next();
     }
+    // the label over each question: endless and Surprise me say so
+    const qLabel = () => (G.surprise ? `🎲 Surprise · question ${G.surprise.n}` : G.endless ? `∞ ${cfg.rules.label(G.st)}${G.sets > 1 ? ` · ${cfg.setWord || "game"} ${G.sets}` : ""}` : cfg.rules.label(G.st));
 
     async function next() {
       const my = ++token;
-      if (cfg.rules.over(G.st)) return finish();
+      if (!G.surprise && cfg.rules.over(G.st)) {
+        if (!G.endless) return finish();
+        // endless: a fresh match, same settings; the questions so far stay in the log
+        G.sets++;
+        G.st = cfg.rules.newState(G.settings);
+        pop(`∞ ${(cfg.setWord || "game").toUpperCase()} ${G.sets}`, "big");
+      }
       header();
       let q = drawQ();
       let photo = null;
@@ -636,7 +761,7 @@
       const card = el("div", "sq-card sq-ask");
       const catName = (cfg.cats.find((c) => c[0] === q.cat) || [0, "Mixed"])[1];
       const tag = el("div", "sq-tag");
-      tag.append(el("span", null, cfg.rules.label(G.st)), el("span", null, catName), el("span", "sq-diff", "●".repeat(q.diff) + "○".repeat(3 - q.diff)));
+      tag.append(el("span", null, qLabel()), el("span", null, catName), el("span", "sq-diff", "●".repeat(q.diff) + "○".repeat(3 - q.diff)));
       card.append(tag);
       const body = el("div", "sq-qbody");
       if (photo) {
@@ -716,6 +841,7 @@
         const secs = (performance.now() - t0) / 1000;
         const timeout = i < 0;
         const right = !timeout && opts[i].right;
+        SFX.play(right ? "right" : "wrong");
         btns.forEach((b, j) => {
           b.disabled = true;
           if (opts[j].right) b.classList.add("right");
@@ -728,6 +854,7 @@
         const answerText = q.person ? q.person.name : q.opts[0];
         G.log.push({ q, res, out, pickText: timeout ? "(no answer)" : opts[i].text, answer: answerText });
         header();
+        if (G.room) roomProgress();
         clock.hidden = true;
         card.classList.add("answered");
         after.append(el("p", "sq-verdict " + (right ? "good" : "bad"), out.text));
@@ -747,16 +874,31 @@
               requestAnimationFrame(measure);
             }
           });
-        const nextBtn = el("button", "sq-btn primary", cfg.rules.over(G.st) ? "See the scorecard" : cfg.nextLabel);
+        const sur = G.surprise;
+        const lastOne = !sur && !G.endless && cfg.rules.over(G.st);
+        const nextBtn = el("button", "sq-btn primary", sur ? "Next surprise 🎲" : lastOne ? "See the scorecard" : G.endless && cfg.rules.over(G.st) ? `Next ${cfg.setWord || "game"} →` : cfg.nextLabel);
         nextBtn.type = "button";
-        nextBtn.disabled = true;
-        nextBtn.addEventListener("click", () => next());
-        after.append(nextBtn);
+        // Next works straight away: the new question cuts the replay short (scene.setup ends it)
+        nextBtn.addEventListener("click", () => {
+          if (!sur) return next();
+          shut();
+          sur.onNext();
+        });
+        if (sur || G.endless) {
+          const stop = el("button", "sq-btn", sur ? "Back home" : "Stop here");
+          stop.type = "button";
+          stop.addEventListener("click", () => {
+            if (!sur) return finish();
+            shut();
+            sur.onStop();
+          });
+          const r = el("div", "sq-row sq-next-row");
+          r.append(stop, nextBtn);
+          after.append(r);
+        } else after.append(nextBtn);
         requestAnimationFrame(measure);
-        await (scene ? scene.play(out.scene) : null);
-        if (my !== token) return;
-        nextBtn.disabled = false;
         if (!matchMedia("(pointer: coarse)").matches) nextBtn.focus({ preventScroll: true });
+        await (scene ? scene.play(out.scene) : null);
       }
     }
 
@@ -769,10 +911,16 @@
         S.set("bestVal", sum.value);
         S.set("best", sum.short);
       }
+      if (window.Profile && G.log.length && !G.room) window.Profile.record(cfg.id, sum.value, sum.short);
       header();
       if (scene) scene.setup(null);
       const box = el("div", "sq-card sq-end");
+      if (G.endless) {
+        const right = G.log.filter((l) => l.res.right).length;
+        box.append(el("p", "sq-endless", `∞ Endless · ${G.log.length} question${G.log.length === 1 ? "" : "s"}, ${right} right${G.sets > 1 ? ` · ${G.sets} ${cfg.setWords || "games"}` : ""}`));
+      }
       box.append(el("h2", "sq-h", sum.title));
+      const roomBox = G.room ? box : null;
       if (cfg.rules.scorecard) {
         box.append(cfg.rules.scorecard(G.st, el));
         if (isBest) box.append(el("p", "sq-best", "A new personal best!"));
@@ -795,31 +943,337 @@
       box.append(qs);
       const again = el("button", "sq-btn primary", "Play again");
       again.type = "button";
-      const settings = G.settings, cat = G.cat;
-      again.addEventListener("click", () => start({ ...settings }, cat));
+      const settings = G.settings, cat = G.cat, endless = G.endless;
+      again.addEventListener("click", () => start({ ...settings }, cat, { endless }));
       const menu = el("button", "sq-btn", "Change the match");
       menu.type = "button";
       menu.addEventListener("click", showStart);
+      if (roomBox) {
+        setPanel(box);
+        return roomFinished(box);
+      }
       const row = el("div", "sq-row");
       row.append(again, menu);
       box.append(row);
       setPanel(box);
     }
 
+    // ---------- play with friends: a party room on the server (server/kbc-rooms.js) ----------
+    // Everyone gets the same questions (from the room's seed) and plays their own match; a live board
+    // shows the scores, and the results come when the last player finishes.
+    const R = { ws: null, code: null, me: null, host: null, players: [], phase: null, results: null, creds: null, leaving: false };
+    const canRoom = /^https?:$/.test(location.protocol);
+    const board = el("div", "sq-board");
+    board.hidden = true;
+    root.append(board);
+    const unit = cfg.roomUnit || "pts";
+    const scoreOf = (v) => Math.round((v || 0) / 100);
+    const myName = () => (window.Profile && window.Profile.name()) || S.get("name", "") || "";
+    function rSend(m) {
+      if (R.ws && R.ws.readyState === 1) R.ws.send(JSON.stringify(m));
+    }
+    function rConnect(first) {
+      const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws-kbc");
+      R.ws = ws;
+      R.leaving = false;
+      ws.onopen = () => first && first();
+      ws.onmessage = (e) => {
+        let m;
+        try {
+          m = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        onRoom(m);
+      };
+      ws.onclose = () => {
+        if (R.ws === ws) R.ws = null;
+        if (!R.leaving && R.creds && !root.hidden)
+          setTimeout(() => !R.ws && R.creds && rConnect(() => rSend({ t: "rejoin", code: R.creds.code, token: R.creds.token, game: cfg.id })), 1500);
+      };
+    }
+    function rLeave() {
+      if (R.ws) {
+        R.leaving = true;
+        rSend({ t: "leave" });
+        R.ws.close();
+      }
+      Object.assign(R, { ws: null, code: null, creds: null, players: [], phase: null, results: null });
+      paintBoard();
+    }
+    function onRoom(m) {
+      if (m.t === "error") {
+        const e = panel.querySelector(".sq-room-err");
+        if (e) e.textContent = m.msg;
+        else pop(m.msg);
+        return;
+      }
+      if (m.t === "joined") {
+        Object.assign(R, { code: m.code, me: m.id, host: m.host, players: m.players, phase: m.phase, creds: { code: m.code, token: m.token } });
+        // game night: tell the night which room this game is in
+        const ph = window.PartyHook;
+        if (ph && ph.g === cfg.id && ph.onCode) ph.onCode(m.code);
+        if (m.round && !(G && G.room)) return roomStart(m.round);
+        if (G && G.room) return paintBoard();
+        if (m.results) {
+          R.results = m.results;
+          return showResults();
+        }
+        return showRoomLobby();
+      }
+      if (m.t === "players") {
+        Object.assign(R, { players: m.players, host: m.host, phase: m.phase });
+        paintBoard();
+        if (!G && panel.querySelector(".sq-room-lobby")) showRoomLobby();
+        return;
+      }
+      if (m.t === "start") return roomStart(m);
+      if (m.t === "results") {
+        R.results = m;
+        if (!G || (G.room && G.room.done)) showResults();
+        return;
+      }
+      if (m.t === "lobby" && (!G || (G.room && G.room.done))) showRoomLobby();
+    }
+    function seededRand(str) {
+      let h = 1779033703 ^ str.length;
+      for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      let a = h >>> 0;
+      return () => {
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function roomStart(r) {
+      const settings = { ...cfg.rules.defaults, playerLevel: "1", ...(r.opts || {}) };
+      const rand = seededRand(String(r.seed));
+      const order = QS.filter((q) => !q.person);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+      R.results = null;
+      pop("Match on!", "big");
+      start(settings, "all", { room: { order, k: 0, done: false } });
+    }
+    function roomProgress() {
+      let won = 0;
+      try {
+        won = Math.max(0, Math.round(cfg.rules.summary(G.st).value));
+      } catch {}
+      rSend({ t: "pstate", s: { i: G.log.length, won } });
+    }
+    function paintBoard() {
+      const on = !!(R.code && G && G.room);
+      board.hidden = !on;
+      root.classList.toggle("sq-in-room", on);
+      if (!on) return;
+      board.replaceChildren(el("span", "sq-board-code", R.code));
+      const rows = R.players.filter((p) => p.status !== "lobby" && p.status !== "watching").sort((a, b) => b.won - a.won);
+      for (const p of rows) {
+        const c = el("span", "sq-board-p" + (p.id === R.me ? " me" : "") + (p.status === "playing" ? "" : " done") + (p.online ? "" : " off"));
+        c.append(el("b", null, p.name), el("span", null, `${scoreOf(p.won)} ${unit}`));
+        board.append(c);
+      }
+    }
+    function roomCard(title, sub) {
+      const box = el("div", "sq-card sq-room");
+      box.append(el("p", "sq-eyebrow", "Play with friends"), el("h2", "sq-h", title));
+      if (sub) box.append(el("p", "sq-lede", sub));
+      return box;
+    }
+    function showRoomJoin(code, auto) {
+      G = null;
+      token++;
+      header();
+      paintBoard();
+      if (scene) scene.setup(null);
+      const box = roomCard(`${cfg.title.charAt(0) + cfg.title.slice(1).toLowerCase()} with friends`, "Everyone gets the same questions and plays their own match at the same time. Highest score wins.");
+      if (!canRoom) {
+        box.append(el("p", "sq-room-err", "Rooms need the Avdle server. Run npm start and open the page from it."));
+        const back = el("button", "sq-btn", "← Back");
+        back.type = "button";
+        back.addEventListener("click", showStart);
+        box.append(back);
+        return setPanel(box);
+      }
+      const nameF = el("label", "sq-field");
+      const name = el("input", "sq-input sq-name");
+      name.maxLength = 20;
+      name.placeholder = "Your name";
+      name.value = myName();
+      nameF.append(el("span", "sq-label", "Your name"), name);
+      box.append(nameF);
+      const getName = () => {
+        const n = name.value.trim().slice(0, 20);
+        if (n) {
+          S.set("name", n);
+          if (window.Profile) window.Profile.setName(n);
+        }
+        return n || "Player";
+      };
+      const err = el("p", "sq-room-err");
+      const create = el("button", "sq-btn primary big", "Create a room");
+      create.type = "button";
+      create.addEventListener("click", () => {
+        err.textContent = "Creating a room…";
+        const n = getName();
+        rConnect(() => rSend({ t: "create", kind: "party", game: cfg.id, name: n }));
+      });
+      const joinRow = el("div", "sq-row sq-join");
+      const codeIn = el("input", "sq-input sq-code");
+      codeIn.maxLength = 4;
+      codeIn.placeholder = "CODE";
+      codeIn.autocapitalize = "characters";
+      codeIn.value = code || "";
+      const join = el("button", "sq-btn", "Join");
+      join.type = "button";
+      join.addEventListener("click", () => {
+        const c = codeIn.value.trim().toUpperCase();
+        if (!/^[A-Z]{4}$/.test(c)) return (err.textContent = "Room codes are 4 letters.");
+        err.textContent = "Joining…";
+        const n = getName();
+        rConnect(() => rSend({ t: "join", code: c, name: n, game: cfg.id }));
+      });
+      codeIn.addEventListener("keydown", (e) => e.key === "Enter" && join.click());
+      joinRow.append(codeIn, join);
+      const back = el("button", "sq-btn sq-link", "← Back");
+      back.type = "button";
+      back.addEventListener("click", showStart);
+      box.append(create, el("p", "sq-or", "or join one"), joinRow, err, back);
+      setPanel(box);
+      // straight from Avdle's lobby: create or join without a second tap
+      if (auto === "create") return create.click();
+      if (auto === "join" && code) return join.click();
+      setTimeout(() => (code ? join : name.value ? create : name).focus(), 50);
+    }
+    function showRoomLobby() {
+      G = null;
+      token++;
+      header();
+      paintBoard();
+      const isHost = R.host === R.me;
+      const box = roomCard("Your room");
+      box.classList.add("sq-room-lobby");
+      box.append(el("p", "sq-room-code", R.code));
+      const copy = el("button", "sq-btn", "Copy invite link");
+      copy.type = "button";
+      copy.addEventListener("click", async () => {
+        const url = `${location.origin}${location.pathname}?sqroom=${R.code}&g=${cfg.id}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          pop("Link copied");
+        } catch {
+          pop(url);
+        }
+      });
+      box.append(copy);
+      const ul = el("ul", "sq-players");
+      for (const p of R.players) ul.append(el("li", p.online ? "" : "off", `${p.name}${p.id === R.me ? " (you)" : ""}${p.id === R.host ? " · host" : ""}`));
+      box.append(ul);
+      const set = { ...cfg.rules.defaults, ...S.get("settings", {}) };
+      const opts = {};
+      for (const k of Object.keys(cfg.rules.defaults)) opts[k] = set[k];
+      if (isHost) {
+        const f = cfg.rules.fields.map((x) => {
+          const o = x.options && x.options.find((y) => y[0] === set[x.key]);
+          return `${x.label}: ${o ? o[1] : set[x.key]}`;
+        });
+        box.append(el("p", "sq-small", `Match: ${f.join(" · ")}.`));
+        const go = el("button", "sq-btn primary big", R.players.length < 2 ? "Waiting for friends…" : `Start the match · ${R.players.length} players`);
+        go.type = "button";
+        go.disabled = R.players.filter((p) => p.online).length < 2;
+        go.addEventListener("click", () => rSend({ t: "start", opts }));
+        box.append(go);
+      } else box.append(el("p", "sq-small", "Waiting for the host to start…"));
+      box.append(el("p", "sq-room-err"));
+      const leave = el("button", "sq-btn sq-link", "Leave room");
+      leave.type = "button";
+      leave.addEventListener("click", () => (rLeave(), showStart()));
+      box.append(leave);
+      setPanel(box);
+    }
+    function roomFinished(box) {
+      G.room.done = true;
+      const right = G.log.filter((l) => l.res.right).length;
+      let won = 0;
+      try {
+        won = Math.max(0, Math.round(cfg.rules.summary(G.st).value));
+      } catch {}
+      rSend({ t: "done", won, right, how: "top" });
+      const ph = window.PartyHook;
+      if (ph && ph.g === cfg.id && ph.onDone) {
+        let label = String(won);
+        try {
+          label = cfg.rules.summary(G.st).short;
+        } catch {}
+        ph.onDone({ value: won, label });
+      }
+      box.append(el("p", "sq-room-wait", "Waiting for everyone else to finish…"));
+      if (R.results) setTimeout(showResults, 400);
+    }
+    function showResults() {
+      const res = R.results;
+      if (!res) return;
+      G = null;
+      token++;
+      header();
+      paintBoard();
+      if (scene) scene.setup(null);
+      const rows = res.rows || [];
+      const top = rows[0];
+      const box = roomCard(top ? (top.id === R.me ? "You win!" : `${top.name} wins!`) : "Results");
+      const ol = el("ol", "sq-standings");
+      rows.forEach((r) => {
+        const li = el("li", r.id === R.me ? "me" : "");
+        li.append(el("b", null, r.name), el("span", null, `${r.right} right`), el("strong", null, `${scoreOf(r.won)} ${unit}`));
+        ol.append(li);
+      });
+      box.append(ol);
+      const acts = el("div", "sq-row");
+      const leave = el("button", "sq-btn", "Leave room");
+      leave.type = "button";
+      leave.addEventListener("click", () => (rLeave(), showStart()));
+      acts.append(leave);
+      if (R.host === R.me) {
+        const again = el("button", "sq-btn primary", "Rematch");
+        again.type = "button";
+        again.addEventListener("click", () => rSend({ t: "lobby" }));
+        acts.append(again);
+      } else acts.append(el("p", "sq-small", "The host can start a rematch."));
+      box.append(acts);
+      setPanel(box);
+    }
+
     // ---------- open / close ----------
-    async function open() {
+    // opts.endless: straight into an endless game with the last settings.
+    // opts.surprise: one question for Surprise me ({ n, onNext, onStop }), then back to Avdle.
+    async function open(opts = {}) {
       root.hidden = false;
       document.body.classList.add("sq-open");
+      SFX.wake();
+      paintSnd();
       window.addEventListener("resize", onResize);
-      showStart();
+      const quick = opts.endless || opts.surprise;
+      if (quick) setPanel(el("div", "sq-card sq-loading", cfg.loading));
+      else if (opts.room) showRoomJoin(typeof opts.room === "string" ? opts.room : "", opts.auto);
+      else showStart();
+      const my = token;
       await ensureScene();
       lastT = 0;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(loop);
+      if (!quick || root.hidden || my !== token) return;
+      const settings = { ...cfg.rules.defaults, playerLevel: "1", ...S.get("settings", {}) };
+      if (opts.surprise) start(settings, "all", { surprise: opts.surprise });
+      else start(settings, S.get("cat", "all"), { endless: true });
     }
     function shut() {
       token++;
       G = null;
+      if (R.code || R.ws) rLeave();
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       root.hidden = true;
@@ -827,7 +1281,15 @@
     }
     async function close() {
       if (root.querySelector(".sq-modal")) return;
-      if (G && !cfg.rules.over(G.st) && G.log.length) {
+      if (G && G.surprise) {
+        const s = G.surprise;
+        shut();
+        return s.onStop();
+      }
+      if (G && G.room && !G.room.done) {
+        const ok = await confirmBox(root, "Leave the room?", "Your match ends here and your friends carry on without you.", "Leave", "Keep playing");
+        if (!ok) return;
+      } else if (G && (G.endless || !cfg.rules.over(G.st)) && G.log.length && !panel.querySelector(".sq-end")) {
         const ok = await confirmBox(root, `Leave ${cfg.title.charAt(0) + cfg.title.slice(1).toLowerCase()}?`, cfg.leaveText || "This game ends here and won't count.", "Leave", "Keep playing");
         if (!ok) return;
       }
@@ -842,8 +1304,21 @@
         b.closest("dialog")?.close();
         open();
       });
-    return { open, close, count: QS.length };
+    // invite links: ?sqroom=CODE&g=cricketle
+    const inv = new URLSearchParams(location.search);
+    if (inv.get("sqroom") && inv.get("g") === cfg.id) setTimeout(() => open({ room: inv.get("sqroom").toUpperCase().slice(0, 4) }), 0);
+    // Avdle's Play with friends sets the match up on its own screen, then opens the room
+    const setup = () => ({
+      title: cfg.title.charAt(0) + cfg.title.slice(1).toLowerCase(),
+      fields: cfg.rules.fields,
+      settings: { ...cfg.rules.defaults, ...S.get("settings", {}) },
+      save: (s) => S.set("settings", { ...S.get("settings", {}), ...s }),
+    });
+    const api = { open, close, exit: shut, count: QS.length, setup };
+    GAMES[cfg.id] = api;
+    return api;
   }
 
-  window.SportsQuiz = { create, DotStage, pick, shuffle, commons };
+  const GAMES = {}; // cricketle, footble: so Avdle can open them (endless, Surprise me)
+  window.SportsQuiz = { create, DotStage, pick, shuffle, commons, games: GAMES };
 })();

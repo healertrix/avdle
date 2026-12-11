@@ -103,7 +103,6 @@
     ["records", 3, "Who has the most dismissals as a T20 international wicketkeeper?", ["Quinton de Kock", "Jos Buttler", "MS Dhoni", "Mohammad Rizwan"], "De Kock passed 115; Dhoni made 91."],
     ["records", 3, "Who has taken the most catches in T20 internationals as a fielder?", ["David Miller", "Mohammad Nabi", "Rohit Sharma", "Glenn Maxwell"], "Miller has more than 85."],
     ["records", 3, "Which Indian scored 1,220 T20 international runs in calendar year 2026?", ["Ishan Kishan", "Abhishek Sharma", "Suryakumar Yadav", "Sanju Samson"], "Austria's Karanbir Singh holds the record, 1,488 in 2025; Mohammad Rizwan made 1,326 in 2021."],
-    ["records", 3, "Who has won the most T20 internationals as India captain?", ["Rohit Sharma", "MS Dhoni", "Virat Kohli", "Suryakumar Yadav"], "Rohit won 50 of his 62 T20Is in charge."],
     ["records", 3, "Who hit 18 sixes in a T20 international innings for Estonia in 2024?", ["Sahil Chauhan", "Karanbir Singh", "Hamza Khan", "Kushal Malla"], "He also made a 27-ball century, the fastest in T20Is at the time."],
 
     // ---------------- records of a teenager ----------------
@@ -151,7 +150,6 @@
     ["records", 3, "Who took 13 catches at the 2019 World Cup, the most by a fielder in a series?", ["Joe Root", "Steve Smith", "Kane Williamson", "Ben Stokes"], "England won that World Cup."],
     ["records", 2, "Who scored the first T20 international century, 117 against South Africa in 2007?", ["Chris Gayle", "Brendon McCullum", "Herschelle Gibbs", "Suresh Raina"], "It came in the first match of the first T20 World Cup."],
     ["records", 3, "Who made 162 not out for Afghanistan against Ireland in 2019?", ["Hazratullah Zazai", "Mohammad Shahzad", "Rahmanullah Gurbaz", "Usman Ghani"], "He and Usman Ghani added 236, then a T20I record."],
-    ["records", 3, "Who has won the most T20 internationals as captain?", ["Gerhard Erasmus", "Rohit Sharma", "Babar Azam", "Eoin Morgan"], "Namibia's captain passed 50 wins."],
     // ---------------- Women ----------------
     ["women", 2, "Which team won the 2026 Women's Premier League, their second title?", ["Royal Challengers Bengaluru", "Mumbai Indians", "Delhi Capitals", "Gujarat Giants"], "They beat Delhi Capitals by 6 wickets in the final."],
   );

@@ -1,26 +1,9 @@
-// Crorepati effects: the host on an LED wall, the full-screen celebration, and dot-matrix fireworks (pataka).
-// The host is an original character: silver swept-back hair, spectacles, a grey French beard, and a
-// different outfit every game. He's painted with soft shading into a small buffer, then shown
-// through an LED dot mask, like a face on a studio video wall.
+// Crorepati effects: the host on the set, the full-screen celebration, and dot-matrix fireworks (pataka).
+// The host is an original character (silver swept-back hair, spectacles, a grey French beard, a different
+// outfit every game), painted poster-style by js/kbc-portrait.js.
 (() => {
   "use strict";
   const rnd = (a, b) => a + Math.random() * (b - a);
-  function seeded(seed) {
-    return () => {
-      seed |= 0;
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function shade(hex, k) {
-    const n = parseInt(hex.slice(1), 16);
-    let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    const f = (c) => Math.max(0, Math.min(255, Math.round(k >= 0 ? c + (255 - c) * k : c * (1 + k))));
-    return `rgb(${f(r)},${f(g)},${f(b)})`;
-  }
-
   const OUTFITS = [
     { name: "Black tuxedo and bow tie", coat: "#1c1c24", lapel: "#2c2c36", shirt: "#f2f2f2", kind: "bowtie", acc: "#a8102a", pocket: "#f2f2f2" },
     { name: "Navy bandhgala with gold buttons", coat: "#1d2c66", kind: "bandhgala", acc: "#e9c25c" },
@@ -36,329 +19,32 @@
     { name: "White tuxedo and black bow tie", coat: "#e9e7e1", lapel: "#d2d0c8", shirt: "#ffffff", kind: "bowtie", acc: "#17171c", pocket: "#a8102a" },
   ];
 
-  // fixed texture for hair strands and beard bristles, so they don't shimmer between frames
-  const R = seeded(7);
-  const STRANDS = Array.from({ length: 34 }, () => ({ x: 25 + R() * 30, w: R(), c: R() }));
-  const BRISTLES = Array.from({ length: 140 }, () => ({ x: 32 + R() * 16, y: 46 + R() * 17, c: R() }));
+  const PR = window.KBCPortrait;
 
-  // ---------------------------------------------------------------------
-  // Painting the host (80 × 100 design units)
-  // ---------------------------------------------------------------------
-  function drawHost(g, s) {
-    const o = s.outfit;
-    const SKIN = "#d7a07a", SKIN_HI = "#ebbd98", SKIN_LO = "#a9714f";
-    const t = s.t || 0;
-    g.save();
-    g.translate(0, s.bob || 0);
-    const P = (pts) => {
-      g.beginPath();
-      g.moveTo(pts[0], pts[1]);
-      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
-      g.closePath();
-    };
-    const fillP = (pts, f) => {
-      P(pts);
-      g.fillStyle = f;
-      g.fill();
-    };
-    const L = (pts, c, w) => {
-      g.beginPath();
-      g.moveTo(pts[0], pts[1]);
-      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
-      g.strokeStyle = c;
-      g.lineWidth = w;
-      g.lineCap = "round";
-      g.lineJoin = "round";
-      g.stroke();
-    };
-    const E = (x, y, rx, ry, f, rot = 0) => {
-      g.beginPath();
-      g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
-      g.fillStyle = f;
-      g.fill();
-    };
-    const lin = (x0, y0, x1, y1, stops) => {
-      const gr = g.createLinearGradient(x0, y0, x1, y1);
-      stops.forEach(([p, c]) => gr.addColorStop(p, c));
-      return gr;
-    };
-
-    // ---- torso ----
-    g.beginPath();
-    g.moveTo(0, 101);
-    g.bezierCurveTo(2, 80, 15, 72, 40, 71);
-    g.bezierCurveTo(65, 72, 78, 80, 80, 101);
-    g.closePath();
-    g.fillStyle = lin(0, 0, 80, 0, [[0, shade(o.coat, -0.35)], [0.35, shade(o.coat, 0.12)], [0.55, shade(o.coat, 0.05)], [1, shade(o.coat, -0.45)]]);
-    g.fill();
-    if (o.check) {
-      g.save();
-      g.clip();
-      g.globalAlpha = 0.55;
-      for (let x = 0; x < 80; x += 4.5) L([x, 70, x, 101], o.check, 0.7);
-      for (let y = 72; y < 101; y += 4.5) L([0, y, 80, y], o.check, 0.7);
-      g.restore();
-    }
-    // neck with a shadow under the chin
-    g.fillStyle = lin(0, 56, 0, 72, [[0, SKIN_LO], [1, SKIN]]);
-    g.fillRect(33.5, 54, 13, 18);
-
-    if (o.kind === "bowtie" || o.kind === "tie" || o.kind === "muffler") {
-      fillP([31, 70, 40, 92, 49, 70], lin(0, 70, 0, 92, [[0, o.shirt], [1, shade(o.shirt, -0.18)]]));
-      L([33.5, 70, 40, 72.5, 46.5, 70], shade(o.shirt, -0.25), 0.6);
-      if (o.vest) fillP([33, 82, 47, 82, 46, 101, 34, 101], shade(o.vest, -0.1));
-      if (o.kind === "tie") {
-        fillP([38.6, 72.2, 41.4, 72.2, 42.4, 76, 41, 91, 39, 91, 37.6, 76], lin(36, 0, 44, 0, [[0, shade(o.tie, -0.2)], [0.5, shade(o.tie, 0.15)], [1, shade(o.tie, -0.25)]]));
-        fillP([38.4, 72, 41.6, 72, 41.2, 75, 38.8, 75], shade(o.tie, -0.15));
-      }
-      fillP([31, 69, 40, 93, 26, 79], lin(26, 70, 40, 92, [[0, shade(o.lapel, 0.2)], [1, shade(o.lapel, -0.2)]]));
-      fillP([49, 69, 40, 93, 54, 79], lin(54, 70, 40, 92, [[0, shade(o.lapel, 0.1)], [1, shade(o.lapel, -0.3)]]));
-      L([31, 69, 26, 79], shade(o.lapel, 0.35), 0.6);
-      if (o.kind === "bowtie") {
-        fillP([33, 71, 40, 74, 33, 77.5], shade(o.acc, 0.05));
-        fillP([47, 71, 40, 74, 47, 77.5], shade(o.acc, -0.15));
-        E(40, 74, 1.7, 1.9, shade(o.acc, -0.25));
-      }
-      if (o.kind === "muffler") {
-        g.fillStyle = shade(o.muffler, -0.1);
-        g.fillRect(31, 65, 18, 6);
-        fillP([33, 70, 37, 70, 36, 97, 32, 96], shade(o.muffler, 0.05));
-        fillP([43, 70, 47, 70, 49, 92, 45, 93], shade(o.muffler, -0.15));
-      }
-      if (o.pocket) fillP([57, 84, 63, 83, 61, 80], o.pocket);
-      [87, 94].forEach((y) => E(41.8, y, 0.8, 0.8, "#0b0b0e"));
-    } else {
-      const band = o.kind === "nehru" ? 67 : 64;
-      if (o.kind === "nehru") fillP([35, 68, 40, 80, 45, 68], o.shirt);
-      g.fillStyle = lin(0, band, 0, band + 7, [[0, shade(o.coat, 0.15)], [1, shade(o.coat, -0.2)]]);
-      g.fillRect(32, band, 16, 7);
-      L([32, band + 7, 40, band + 9, 48, band + 7], "rgba(0,0,0,.4)", 0.8);
-      L([40.3, band + 9, 40.3, 101], "rgba(0,0,0,.35)", 0.8);
-      for (let y = band + 13; y < 100; y += 6) {
-        E(41.6, y, 1.1, 1.1, shade(o.acc, -0.2));
-        E(41.3, y - 0.3, 0.45, 0.45, shade(o.acc, 0.5));
-      }
-      if (o.brooch) {
-        E(27, 81, 2.6, 2.6, o.acc);
-        E(27, 81, 1.1, 1.1, "#b0142e");
-      }
-      if (o.shawl) {
-        P([12, 77, 20, 73, 60, 101, 47, 101]);
-        g.fillStyle = lin(12, 75, 55, 101, [[0, shade(o.shawl, 0.15)], [1, shade(o.shawl, -0.3)]]);
-        g.fill();
-        L([18, 75, 54, 101], o.acc, 0.8);
-      }
-    }
-
-    // ---- arms (behind the head, in front of the torso) ----
-    const sleeve = (pts) => {
-      L(pts, shade(o.coat, -0.3), 7.5);
-      L(pts, shade(o.coat, 0.02), 6);
-    };
-    const hand = (x, y, r = 2.6) => {
-      E(x, y, r, r * 1.1, SKIN);
-      E(x - 0.6, y - 0.6, r * 0.5, r * 0.5, SKIN_HI);
-    };
-    const pose = s.pose;
-    if (pose === "namaste") {
-      sleeve([12, 101, 22, 94, 36, 90]);
-      sleeve([68, 101, 58, 94, 44, 90]);
-      fillP([37.6, 96, 40, 76, 42.4, 96], SKIN);
-      L([40, 78, 40, 95], SKIN_LO, 0.7);
-    } else if (pose === "clap") {
-      const gap = Math.abs(Math.sin(t / 110)) * 5;
-      sleeve([12, 101, 22, 93, 37 - gap, 86]);
-      sleeve([68, 101, 58, 93, 43 + gap, 86]);
-      hand(37.5 - gap, 84.5);
-      hand(42.5 + gap, 84.5);
-    } else if (pose === "cheer") {
-      const w = Math.sin(t / 140) * 4;
-      sleeve([13, 84, 6 + w, 64, 9 + w, 46]);
-      sleeve([67, 84, 74 - w, 64, 71 - w, 46]);
-      hand(9 + w, 43.5, 3);
-      hand(71 - w, 43.5, 3);
-    } else if (pose === "think") {
-      sleeve([68, 101, 60, 88, 47, 70]);
-      hand(45.5, 63.5, 2.7);
-    } else if (pose === "open") {
-      sleeve([12, 101, 8, 90, 4, 82]);
-      sleeve([68, 101, 72, 90, 76, 82]);
-      hand(3.5, 80.5);
-      hand(76.5, 80.5);
-    }
-
-    // ---- head ----
-    E(25.8, 40, 2.7, 4.4, SKIN_LO);
-    E(54.2, 40, 2.7, 4.4, SKIN_LO);
-    E(40, 22.5, 16.5, 11.5, "#bdbdbd"); // hair volume behind
-    const face = g.createRadialGradient(36, 33, 2, 40, 40, 21);
-    face.addColorStop(0, SKIN_HI);
-    face.addColorStop(0.55, SKIN);
-    face.addColorStop(1, SKIN_LO);
-    E(40, 38, 14.2, 18.2, face);
-    // cheekbones and the shadow under the hairline
-    E(32.5, 45, 3.5, 2.4, "rgba(190,110,90,.18)");
-    E(47.5, 45, 3.5, 2.4, "rgba(190,110,90,.18)");
-    // hair: swept back, silver with dark and light strands
-    g.beginPath();
-    g.moveTo(25.4, 35);
-    g.bezierCurveTo(23.5, 17, 33.5, 10.5, 42, 11);
-    g.bezierCurveTo(52.5, 11.5, 57.5, 19, 54.6, 35);
-    g.bezierCurveTo(53, 26.5, 48, 23.2, 41, 24);
-    g.bezierCurveTo(34, 23.2, 28.5, 26.5, 25.4, 35);
-    g.fillStyle = lin(0, 10, 0, 34, [[0, "#f4f4f4"], [0.55, "#d9d9d9"], [1, "#9d9d9d"]]);
-    g.fill();
-    g.save();
-    g.clip();
-    for (const st of STRANDS) {
-      const x = st.x;
-      L([x, 24, x - 2 - st.w * 3, 15, x - 1 - st.w * 4, 11], st.c > 0.5 ? "rgba(255,255,255,.55)" : "rgba(110,110,110,.45)", 0.45);
-    }
-    g.restore();
-    g.fillStyle = "#c8c8c8";
-    g.fillRect(25.2, 30, 2.3, 11);
-    g.fillRect(52.5, 30, 2.3, 11);
-    E(40, 26.5, 12, 2.2, "rgba(120,70,45,.16)");
-
-    // brows
-    const browLift = { proud: -1.1, laugh: -1, surprised: -2.2, sad: 0.9, think: 0 }[s.mood] || 0;
-    const thinkTilt = s.mood === "think" ? -1 : 0;
-    L([30.8, 32.9 + browLift, 34, 31.9 + browLift + thinkTilt, 37.2, 32.4 + browLift], "#d0d0d0", 1.4);
-    L([42.8, 32.4 + browLift, 46, 31.9 + browLift, 49.2, 32.9 + browLift + (s.mood === "sad" ? -0.8 : 0)], "#d0d0d0", 1.4);
-    // eye sockets
-    E(34, 38, 3.6, 2.4, "rgba(120,70,45,.20)");
-    E(46, 38, 3.6, 2.4, "rgba(120,70,45,.20)");
-    // eyes (smile-squint when laughing)
-    if (s.blink || s.mood === "laugh") {
-      L([32, 38.2, 34, 37.4, 36, 38.2], "#3a2a22", 0.8);
-      L([44, 38.2, 46, 37.4, 48, 38.2], "#3a2a22", 0.8);
-    } else {
-      const big = s.mood === "surprised" ? 1.25 : 1;
-      E(34, 37.9, 1.9 * big, 1.25 * big, "#f1ece6");
-      E(46, 37.9, 1.9 * big, 1.25 * big, "#f1ece6");
-      const look = s.look || 0;
-      E(34.2 + look, 37.9, 1.05, 1.15, "#2a1a10");
-      E(46.2 + look, 37.9, 1.05, 1.15, "#2a1a10");
-      E(33.8 + look, 37.5, 0.35, 0.35, "rgba(255,255,255,.8)");
-      E(45.8 + look, 37.5, 0.35, 0.35, "rgba(255,255,255,.8)");
-    }
-    // spectacles
-    g.lineWidth = 0.85;
-    g.strokeStyle = "#151515";
-    g.beginPath();
-    g.roundRect(29.4, 34.8, 9.2, 6.4, 2);
-    g.roundRect(41.4, 34.8, 9.2, 6.4, 2);
-    g.stroke();
-    L([38.6, 36.8, 41.4, 36.8], "#151515", 0.8);
-    L([29.4, 36.6, 26.2, 37.6], "#151515", 0.8);
-    L([50.6, 36.6, 53.8, 37.6], "#151515", 0.8);
-    L([30.6, 35.8, 32.4, 35.4], "rgba(255,255,255,.35)", 0.5);
-    L([42.6, 35.8, 44.4, 35.4], "rgba(255,255,255,.35)", 0.5);
-    // nose
-    L([40.3, 39, 39.3, 44.6, 41.5, 45.8], SKIN_LO, 0.8);
-    E(41.8, 43, 1.2, 2.6, "rgba(255,230,200,.25)");
-    E(38.6, 45.6, 1.1, 0.6, "rgba(90,50,30,.35)");
-    E(41.6, 45.6, 1.1, 0.6, "rgba(90,50,30,.35)");
-
-    // French beard: a moustache joined down to a pointed goatee, with bristle texture
-    const BEARD = lin(0, 46, 0, 63, [[0, "#e9e9e9"], [1, "#bdbdbd"]]);
-    P([35.4, 51, 44.6, 51, 46.2, 56, 43.2, 61.4, 40, 62.6, 36.8, 61.4, 33.8, 56]);
-    g.fillStyle = BEARD;
-    g.fill();
-    L([33.3, 49.8, 35.1, 55.2], "#d9d9d9", 2.1);
-    L([46.7, 49.8, 44.9, 55.2], "#d9d9d9", 2.1);
-    P([32.6, 50.4, 36, 47.3, 40, 46.6, 44, 47.3, 47.4, 50.4, 44, 49.5, 40, 49.3, 36, 49.5]);
-    g.fillStyle = "#e4e4e4";
-    g.fill();
-    g.save();
-    P([32.6, 50.4, 36, 47.3, 40, 46.6, 44, 47.3, 47.4, 50.4, 46.2, 56, 43.2, 61.4, 40, 62.6, 36.8, 61.4, 33.8, 56]);
-    g.clip();
-    for (const b of BRISTLES) E(b.x, b.y, 0.32, 0.32, b.c > 0.55 ? "rgba(255,255,255,.7)" : "rgba(120,120,120,.45)");
-    g.restore();
-
-    // mouth
-    const m = s.mouth || 0;
-    const dark = "#3b1510";
-    if (s.mood === "laugh") {
-      P([35.6, 51.4, 44.4, 51.4, 42.6, 55.6, 37.4, 55.6]);
-      g.fillStyle = dark;
-      g.fill();
-      g.fillStyle = "#f4efe8";
-      g.fillRect(36.6, 51.5, 6.8, 1.2);
-    } else if (m > 0.12) E(40, 52.4, 3.3, 0.5 + m * 2.3, dark);
-    else if (s.mood === "surprised") E(40, 52.8, 1.8, 2.1, dark);
-    else if (s.mood === "happy" || s.mood === "proud") {
-      P([36, 51.6, 40, 55.4, 44, 51.6, 40, 52.6]);
-      g.fillStyle = dark;
-      g.fill();
-    } else if (s.mood === "sad") L([37, 53.6, 40, 52.1, 43, 53.6], "#6b3a30", 0.9);
-    else if (s.mood === "think") L([37.4, 52.6, 40, 52.4, 42.6, 51.8], "#6b3a30", 0.9);
-    else L([37, 52.2, 40, 52.6, 43, 52.2], "#6b3a30", 0.9);
-    g.restore();
-  }
-
-  // ---------------------------------------------------------------------
-  // LED output: paint into a small buffer, blow it up, put a dot mask over it, add a soft glow
-  // ---------------------------------------------------------------------
-  function ledMask(k, bg) {
-    const m = document.createElement("canvas");
-    m.width = m.height = k;
-    const g = m.getContext("2d");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, k, k);
-    g.globalCompositeOperation = "destination-out";
-    g.beginPath();
-    g.arc(k / 2, k / 2, k * 0.43, 0, Math.PI * 2);
-    g.fill();
-    return m;
-  }
-  function blit(ctx, buf, W, H, k, mask) {
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(buf, 0, 0, W, H);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = ctx.createPattern(mask, "repeat");
-    ctx.fillRect(0, 0, W, H);
-    // glow
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.22;
-    ctx.imageSmoothingEnabled = true;
-    ctx.filter = `blur(${Math.max(2, k * 0.9)}px)`;
-    ctx.drawImage(buf, 0, 0, W, H);
-    ctx.filter = "none";
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
-  }
-
-  const GW = 100, GH = 125; // host buffer: 1.25 × the design units
+  // the host on the set: painted at full resolution, with a soft studio spotlight behind him
   function Host(canvas, label) {
-    const buf = document.createElement("canvas");
-    buf.width = GW;
-    buf.height = GH;
-    const bg = buf.getContext("2d");
     const ctx = canvas.getContext("2d");
     const holder = canvas.parentElement;
     const st = { outfit: OUTFITS[0], mouth: 0, blink: false, mood: null, pose: null, bob: 0, look: 0, t: 0 };
-    let raf = 0, last = 0, blinkUntil = 0, nextBlink = 2000, k = 3, mask = null, cssW = 0, lookT = 0;
+    let raf = 0, last = 0, blinkUntil = 0, nextBlink = 2000, lookT = 0;
     function fit() {
       const r = canvas.getBoundingClientRect();
       if (!r.width) return false;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      k = Math.max(2, Math.round((r.width * dpr) / GW));
-      canvas.width = GW * k;
-      canvas.height = GH * k;
-      cssW = r.width;
-      mask = ledMask(k, "#05030f");
+      const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr) || Math.round(W * 1.25);
+      if (canvas.width !== W || canvas.height !== H) {
+        canvas.width = W;
+        canvas.height = H;
+      }
       return true;
     }
     function frame(now) {
       raf = 0;
       if (!canvas.isConnected || canvas.closest("[hidden]")) return;
       raf = requestAnimationFrame(frame);
-      if (now - last < 45) return;
+      if (now - last < 33) return;
       last = now;
-      const r = canvas.getBoundingClientRect();
-      if ((!mask || Math.abs(r.width - cssW) > 1) && !fit()) return;
+      if (!fit()) return;
       const cl = holder.classList;
       st.mood = ["laugh", "proud", "surprised", "think", "happy", "sad"].find((m) => cl.contains(m)) || null;
       st.pose = ["namaste", "clap", "cheer", "think", "open"].find((p) => cl.contains("p-" + p)) || null;
@@ -375,19 +61,21 @@
       st.blink = now < blinkUntil;
       st.t = now;
       const excited = st.mood === "laugh" || st.pose === "cheer";
-      st.bob = Math.sin(now / 900) * 0.6 + (excited ? Math.abs(Math.sin(now / 150)) * -1.6 : st.mood === "proud" ? Math.sin(now / 300) * 0.5 : 0);
-      bg.setTransform(GW / 80, 0, 0, GH / 100, 0, 0);
-      bg.clearRect(0, 0, 80, 100);
-      // a soft spotlight behind him
+      st.bob = Math.sin(now / 900) * 1.4 + (excited ? Math.abs(Math.sin(now / 150)) * -4 : st.mood === "proud" ? Math.sin(now / 300) * 1.2 : 0);
+      const W = canvas.width, H = canvas.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
       const tense = cl.contains("tense");
-      const glow = tense ? 0.55 + 0.45 * Math.sin(now / 90) : 0.75 + 0.25 * Math.sin(now / 1200);
-      const sp = bg.createRadialGradient(40, 40, 4, 40, 46, 58);
-      sp.addColorStop(0, `rgba(80,60,170,${0.55 * glow})`);
-      sp.addColorStop(1, "rgba(20,10,60,0)");
-      bg.fillStyle = sp;
-      bg.fillRect(0, 0, 80, 100);
-      drawHost(bg, st);
-      blit(ctx, buf, canvas.width, canvas.height, k, mask);
+      const glow = tense ? 0.55 + 0.45 * Math.sin(now / 90) : 0.8 + 0.2 * Math.sin(now / 1200);
+      const sp = ctx.createRadialGradient(W * 0.45, H * 0.34, W * 0.04, W * 0.5, H * 0.42, W * 0.75);
+      sp.addColorStop(0, `rgba(120,96,220,${0.6 * glow})`);
+      sp.addColorStop(0.55, `rgba(46,28,120,${0.35 * glow})`);
+      sp.addColorStop(1, "rgba(10,5,40,0)");
+      ctx.fillStyle = sp;
+      ctx.fillRect(0, 0, W, H);
+      const k = Math.min(W / 180, H / 225);
+      ctx.setTransform(k, 0, 0, k, W / 2 - 100 * k, H - 246 * k);
+      PR.paint(ctx, { ...PR.HOST, outfit: st.outfit }, st);
     }
     return {
       start() {
@@ -406,79 +94,146 @@
   }
 
   // ---------------------------------------------------------------------
-  // The big moment: the host dances across a full-screen LED wall
+  // The big moment: a full-screen stage. The host goes wild beside the winner, under sweeping
+  // spotlights, a storm of gold confetti and the amount in huge gold letters.
+  // play({ title, sub, outfit, player, jackpot, ms })
   // ---------------------------------------------------------------------
   function Celebration(canvas) {
     const ctx = canvas.getContext("2d");
-    let raf = 0, done = null, t0 = 0, dur = 0, opts = null, buf = null, bctx = null, mask = null, k = 6, W = 0, H = 0;
+    let raf = 0, done = null, t0 = 0, dur = 0, opts = null, W = 0, H = 0, dpr = 1, bits = [];
+    const GOLD = ["#ffe08a", "#f3c766", "#ffb627", "#fff4c8", "#ff6b6b", "#7ad7ff", "#b38cff"];
     function size() {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
       W = Math.round(canvas.clientWidth * dpr);
       H = Math.round(canvas.clientHeight * dpr);
-      k = Math.max(4, Math.round(6 * dpr));
       canvas.width = W;
       canvas.height = H;
-      buf = document.createElement("canvas");
-      buf.width = Math.ceil(W / k);
-      buf.height = Math.ceil(H / k);
-      bctx = buf.getContext("2d");
-      mask = ledMask(k, "#05030f");
+      bits = Array.from({ length: opts.jackpot ? 260 : 160 }, () => newBit(true));
+    }
+    function newBit(anywhere) {
+      return {
+        x: Math.random() * W, y: anywhere ? Math.random() * H : -20 * dpr, vy: (1.2 + Math.random() * 2.6) * dpr, vx: (Math.random() - 0.5) * 1.2 * dpr,
+        r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3, w: (5 + Math.random() * 7) * dpr, h: (3 + Math.random() * 4) * dpr,
+        c: GOLD[Math.floor(Math.random() * GOLD.length)], coin: Math.random() < (opts.jackpot ? 0.18 : 0.08),
+      };
+    }
+    function figure(spec, st, cx, baseY, hgt) {
+      const k = hgt / 250;
+      ctx.save();
+      ctx.translate(cx - 100 * k, baseY - 250 * k);
+      ctx.scale(k, k);
+      PR.paint(ctx, spec, st);
+      ctx.restore();
     }
     function frame(now) {
       raf = 0;
       const e = now - t0;
-      const bw = buf.width, bh = buf.height, g = bctx;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.fillStyle = "#07041c";
-      g.fillRect(0, 0, bw, bh);
-      // sweeping spotlights
-      for (let i = 0; i < 3; i++) {
-        const x = bw * (0.2 + 0.3 * i) + Math.sin(e / 700 + i * 2) * bw * 0.2;
-        const gr = g.createRadialGradient(x, bh * 0.15, 1, x, bh * 0.85, bh * 0.75);
-        gr.addColorStop(0, ["rgba(255,200,90,.35)", "rgba(140,110,255,.35)", "rgba(90,200,255,.3)"][i]);
-        gr.addColorStop(1, "rgba(0,0,0,0)");
-        g.fillStyle = gr;
-        g.fillRect(0, 0, bw, bh);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // the studio: deep purple, a lit floor, sweeping beams
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#120a3a");
+      bg.addColorStop(0.65, "#07041c");
+      bg.addColorStop(1, "#1a0f05");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 4; i++) {
+        const sx = W * (0.15 + 0.23 * i);
+        const a = Math.sin(e / 650 + i * 1.7) * 0.45;
+        ctx.save();
+        ctx.translate(sx, -20 * dpr);
+        ctx.rotate(a);
+        const beam = ctx.createLinearGradient(0, 0, 0, H * 1.1);
+        beam.addColorStop(0, ["rgba(255,210,110,.45)", "rgba(150,120,255,.4)", "rgba(110,210,255,.35)", "rgba(255,150,220,.35)"][i]);
+        beam.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(-10 * dpr, 0);
+        ctx.lineTo(10 * dpr, 0);
+        ctx.lineTo(W * 0.16, H * 1.1);
+        ctx.lineTo(-W * 0.16, H * 1.1);
+        ctx.fill();
+        ctx.restore();
       }
-      // the stage floor
-      const fl = g.createRadialGradient(bw / 2, bh * 0.98, 2, bw / 2, bh * 0.98, bw * 0.55);
-      fl.addColorStop(0, "rgba(255,210,110,.45)");
+      const fl = ctx.createRadialGradient(W / 2, H * 0.97, 1, W / 2, H * 0.97, W * 0.6);
+      fl.addColorStop(0, "rgba(255,200,90,.5)");
       fl.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = fl;
-      g.fillRect(0, bh * 0.6, bw, bh * 0.4);
-      // the host bounds around the set
-      const scale = (bh * 0.62) / 100;
-      const hx = bw / 2 + Math.sin(e / 900) * bw * 0.28;
-      const hop = Math.abs(Math.sin(e / 210)) * bh * 0.035;
-      g.setTransform(scale, 0, 0, scale, hx - 40 * scale, bh - 100 * scale - hop + bh * 0.02);
-      drawHost(g, { outfit: opts.outfit, mood: "laugh", pose: "cheer", t: now, bob: 0, mouth: 0 });
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      // headline
-      const pulse = 1 + Math.sin(e / 160) * 0.04;
-      const fs = Math.min(bw / (opts.title.length * 0.62), bh * 0.2) * pulse;
-      g.font = `900 ${fs}px system-ui, sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      const tg = g.createLinearGradient(0, bh * 0.08, 0, bh * 0.3);
-      tg.addColorStop(0, "#fff4c8");
-      tg.addColorStop(1, "#f0a830");
-      g.fillStyle = tg;
-      g.fillText(opts.title, bw / 2, bh * 0.19);
-      if (opts.sub) {
-        g.font = `800 ${Math.max(6, fs * 0.28)}px system-ui, sans-serif`;
-        g.fillStyle = "#ffffff";
-        g.fillText(opts.sub, bw / 2, bh * 0.34);
-      }
-      // sparkles
-      for (let i = 0; i < 40; i++) {
-        const sx = (i * 97.3 + e * 0.03 * (1 + (i % 3))) % bw;
-        const sy = (i * 53.7 + e * 0.05 * (1 + (i % 4))) % bh;
-        if ((Math.floor(e / 90) + i) % 3 === 0) {
-          g.fillStyle = i % 2 ? "#ffe9a8" : "#ffffff";
-          g.fillRect(sx, sy, 1, 1);
+      ctx.fillStyle = fl;
+      ctx.fillRect(0, H * 0.55, W, H * 0.45);
+      ctx.globalCompositeOperation = "source-over";
+
+      // the host and the winner, jumping for joy
+      const narrow = W < H;
+      const hgt = Math.min(H * (narrow ? 0.5 : 0.62), W * (narrow ? 0.62 : 0.36));
+      const base = H + hgt * 0.04;
+      const hop1 = Math.abs(Math.sin(e / 190)) * hgt * 0.06;
+      const hop2 = Math.abs(Math.sin(e / 190 + 1.4)) * hgt * 0.05;
+      const sway = Math.sin(e / 700) * W * 0.02;
+      const gap = narrow ? W * 0.24 : Math.min(W * 0.17, hgt * 0.55);
+      if (opts.player) figure(opts.player, { mood: "laugh", pose: "cheer", t: now + 300, mouth: 0 }, W / 2 + gap - sway, base - hop2, hgt * 0.96);
+      figure({ ...PR.HOST, outfit: opts.outfit }, { mood: "laugh", pose: "cheer", t: now, mouth: 0.6 + 0.4 * Math.sin(now / 80) }, W / 2 - (opts.player ? gap : 0) + sway, base - hop1, hgt);
+
+      // confetti and gold coins
+      for (const b of bits) {
+        b.x += b.vx + Math.sin(now / 400 + b.r) * 0.4 * dpr;
+        b.y += b.vy;
+        b.r += b.vr;
+        if (b.y > H + 20 * dpr) Object.assign(b, newBit(false));
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.r);
+        if (b.coin) {
+          ctx.scale(Math.abs(Math.cos(b.r * 2)) + 0.15, 1);
+          ctx.beginPath();
+          ctx.arc(0, 0, 7 * dpr, 0, Math.PI * 2);
+          ctx.fillStyle = "#f3c766";
+          ctx.fill();
+          ctx.lineWidth = 1.5 * dpr;
+          ctx.strokeStyle = "#a8761a";
+          ctx.stroke();
+          ctx.fillStyle = "#a8761a";
+          ctx.font = `800 ${8 * dpr}px system-ui`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("₹", 0, 0.5);
+        } else {
+          ctx.fillStyle = b.c;
+          ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.r)) + 1);
         }
+        ctx.restore();
       }
-      blit(ctx, buf, W, H, k, mask);
+
+      // the amount and the winner's name
+      const pop = Math.min(1, e / 500);
+      const pulse = 1 + Math.sin(e / 170) * 0.035;
+      const fs = Math.min(W / (opts.title.length * 0.58), H * 0.17) * pulse * (0.6 + 0.4 * pop);
+      ctx.font = `900 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const ty = H * (narrow ? 0.14 : 0.16);
+      ctx.lineWidth = fs * 0.08;
+      ctx.strokeStyle = "rgba(60,30,0,.9)";
+      ctx.strokeText(opts.title, W / 2, ty);
+      const tg = ctx.createLinearGradient(0, ty - fs / 2, 0, ty + fs / 2);
+      tg.addColorStop(0, "#fff7d1");
+      tg.addColorStop(0.5, "#ffd257");
+      tg.addColorStop(1, "#d98b12");
+      ctx.fillStyle = tg;
+      ctx.shadowColor = "rgba(255,200,80,.8)";
+      ctx.shadowBlur = 30 * dpr;
+      ctx.fillText(opts.title, W / 2, ty);
+      ctx.shadowBlur = 0;
+      if (opts.sub) {
+        const s2 = Math.max(14 * dpr, fs * 0.26);
+        ctx.font = `800 ${s2}px system-ui, sans-serif`;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(opts.jackpot ? `${opts.sub} IS A CROREPATI!` : opts.sub, W / 2, ty + fs * 0.72);
+      }
+      if (e > 2500) {
+        ctx.font = `600 ${12 * dpr}px system-ui, sans-serif`;
+        ctx.fillStyle = "rgba(255,255,255,.55)";
+        ctx.fillText("Tap to continue", W / 2, H - 18 * dpr);
+      }
       if (e < dur) raf = requestAnimationFrame(frame);
       else finish();
     }
@@ -492,7 +247,6 @@
     }
     canvas.addEventListener("click", finish);
     return {
-      // play({title, sub, outfit, ms}) → resolves when it ends or is tapped away
       play(o) {
         return new Promise((res) => {
           opts = o;

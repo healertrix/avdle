@@ -21,8 +21,8 @@ const ROOT = path.join(__dirname, "..");
 // ---------------------------------------------------------------------
 // Static files (only the folders the game needs, nothing else)
 // ---------------------------------------------------------------------
-const PUBLIC = ["index.html", "sw.js", "manifest.webmanifest", "css/", "js/", "data/", "vendor/", "icons/"];
-const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json" };
+const PUBLIC = ["index.html", "sw.js", "manifest.webmanifest", "css/", "js/", "data/", "vendor/", "icons/", "sounds/"];
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".webmanifest": "application/manifest+json" };
 const cache = new Map();
 
 function serveStatic(req, res) {

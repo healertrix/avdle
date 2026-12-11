@@ -222,33 +222,44 @@
     document.addEventListener("focusout", () => setTimeout(kb, 50));
   }
 
-  // ---------- Install app ----------
-  const item = $("#installItem");
+  // ---------- Install app (used by "Get the app", js/offline.js) ----------
   const iosDlg = $("#iosInstallDlg");
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  let deferred = null;
+  let deferred = null, installed = !!standalone;
+  const subs = [];
+  const tell = () => subs.forEach((f) => f());
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     deferred = e;
-    if (item) item.hidden = false;
+    tell();
   });
   addEventListener("appinstalled", () => {
     deferred = null;
-    if (item) item.hidden = true;
+    installed = true;
+    tell();
   });
-  if (item && ios && !standalone && iosDlg) item.hidden = false;
-  if (item)
-    item.addEventListener("click", async () => {
-      menu && menu.open && menu.close();
+  window.AvdleInstall = {
+    // "installed" (running as the app, or just installed), "ready" (the browser will install it),
+    // "ios" (Safari: Share, then Add to Home Screen), "menu" (use the browser's own menu)
+    state: () => (installed ? "installed" : deferred ? "ready" : ios ? "ios" : "menu"),
+    onChange: (f) => subs.push(f),
+    async prompt() {
       if (deferred) {
-        deferred.prompt();
+        const d = deferred;
+        d.prompt();
+        let ok = false;
         try {
-          await deferred.userChoice;
+          ok = (await d.userChoice).outcome === "accepted";
         } catch (_) {}
         deferred = null;
-        item.hidden = true;
-      } else if (iosDlg) iosDlg.showModal();
-    });
+        if (ok) installed = true;
+        tell();
+        return ok;
+      }
+      if (ios && !installed && iosDlg) iosDlg.showModal();
+      return false;
+    },
+  };
 
   // ---------- home-screen shortcuts (?go=daily) and the app's own start address ----------
   const qs = new URLSearchParams(location.search);

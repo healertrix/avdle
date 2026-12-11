@@ -269,3 +269,6 @@ body.wp-open { overflow: hidden; }
   .wp-panel { overflow: visible; display: flex; flex-direction: column; justify-content: flex-end; }
   .wp-panel > .wp-card { width: 100%; max-height: inherit; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; }
 }
+.wp-custom { width: 92px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.wp-custom::-webkit-outer-spin-button, .wp-custom::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.wp-custom::placeholder { color: var(--wp-ink); opacity: 0.6; }

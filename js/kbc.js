@@ -1,4 +1,4 @@
-// Crorepati: a KBC-style quiz on its own full-screen stage. Silent: no sound, no speech.
+// Crorepati: a KBC-style quiz on its own full-screen stage. The show's sound clips (js/kbc-sound.js, sounds/kbc/), no speech.
 // 17 questions from ₹1,000 to ₹7 Crore, padavs (safe levels) at ₹10,000 and ₹3,20,000, four lifelines,
 // a 45 s / 60 s clock on the early questions, Fastest Finger First (solo), Normal or Tough questions,
 // and a two-player mode: the creator locks in, the partner suggests answers, and both can chat.
@@ -9,6 +9,7 @@
 (() => {
   "use strict";
   const D = window.KBC_DATA, FX = window.KBCFX;
+  const SND = window.KBCSound || { bed() {}, play() {}, stopAll() {}, on: () => false, setOn() {}, preload() {} };
   const root = document.getElementById("kbc");
   if (!D || !root) return;
 
@@ -32,7 +33,18 @@
 
   // ---------- helpers ----------
   const $ = (s, e = root) => e.querySelector(s);
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // pauses for the show's beats; tapping the host's line (or the celebration) skips whatever is waiting
+  const hurry = new Set();
+  const wait = (ms) =>
+    new Promise((r) => {
+      const f = () => {
+        clearTimeout(id);
+        hurry.delete(f);
+        r();
+      };
+      const id = setTimeout(f, ms);
+      hurry.add(f);
+    });
   const rnd = (a, b) => a + Math.random() * (b - a);
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const shuffle = (a) => {
@@ -76,42 +88,42 @@
   const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => (v[k] != null ? v[k] : ""));
 
   // ---------- the host's lines: several of each, never the same one twice in a row ----------
+  // Hinglish, the way the show's host talks; no rules read out
   const LINES = {
     welcome: [
-      "Welcome to the hot seat, {name}. Seventeen questions stand between you and ₹7 Crore.",
-      "{name}, the hot seat is yours tonight. Let's see how far you can go.",
-      "Good evening, {name}. Seventeen questions, two padavs, four lifelines. Shall we begin?",
-      "{name}, take a deep breath. The game starts now.",
+      "Namaskar, Deviyon aur Sajjanon! Hot seat par aaj hain {name}. Toh chaliye, shuru karte hain!",
+      "Namaskar, Deviyon aur Sajjanon! {name}, aapka swagat hai. Toh shuru karte hain yeh khel!",
+      "Deviyon aur Sajjanon, namaskar! {name} hamare saath hot seat par. Chaliye, shuru karte hain!",
     ],
     welcomeDuo: [
-      "{name} and {partner}, welcome. Two minds, one hot seat. {name} will lock the answers.",
-      "Tonight we have a pair in the hot seat: {name} and {partner}. Talk freely, but only {name} locks.",
+      "Namaskar, Deviyon aur Sajjanon! Aaj hot seat par {name} aur {partner}. Toh chaliye, shuru karte hain!",
+      "Deviyon aur Sajjanon, namaskar! {name} aur {partner}, aapka swagat hai. Shuru karte hain!",
     ],
-    q: ["Question {n}, for {amt}.", "Here is question {n}, worth {amt}.", "Question {n}. {amt} on the line.", "On your screen, question {n}, for {amt}."],
-    q15: ["Question 15, for ₹75 Lakh. The big money starts here.", "For ₹75 Lakh, question 15."],
-    q16: ["Question 16. This one is for ₹1 Crore.", "For one crore rupees, here is question 16.", "The ₹1 Crore question. Take your time."],
-    q17: ["The final question. For ₹7 Crore.", "Question 17. Seven crore rupees. Only the very best get here."],
-    noClock: ["From here on there's no clock. Take all the time you need.", "The clock stops now. Think as long as you like."],
-    lockAsk: ["{L}. Shall I lock it?", "Is {L} your final answer?", "{L}? Lock it?", "You're going with {L}?"],
-    locked: ["Locked: {L}.", "{L} is locked.", "Your answer is locked: {L}."],
-    right: ["That is the right answer! You've won {amt}.", "Absolutely right. {amt} is yours.", "Correct! {amt} won.", "Right answer. You now have {amt}."],
-    padav: ["Padav! {amt} is safe now, whatever happens next.", "You've reached the padav. Nobody can take {amt} away from you now.", "First padav crossed! {amt} is guaranteed."],
-    padav2: ["Second padav! {amt} is locked in for you.", "Padav reached: {amt} is yours, guaranteed."],
-    wrong: ["I'm sorry, that's not the right answer. The answer was {L}: {opt}.", "That's the wrong answer. It was {L}: {opt}.", "Oh, so close. The right answer was {L}: {opt}."],
-    timeup: ["Time's up. The answer was {L}: {opt}.", "The clock has run out. It was {L}: {opt}."],
-    quit: ["A wise decision. You walk away with {amt}. The answer was {L}: {opt}.", "You've chosen to leave with {amt}. For the record, it was {L}: {opt}."],
-    end: ["{name}, you're taking home {amt}. Well played!", "{amt}! Congratulations, {name}.", "What a game. {name} wins {amt}."],
-    endZero: ["{name}, it wasn't your day. Come back and try again.", "No winnings this time, {name}. The hot seat will be waiting."],
-    crore: ["One crore! {name}, you're a crorepati!", "₹1 Crore! {name}, history made tonight!"],
-    jackpot: ["Seven crore! {name}, you've won it all!", "₹7 Crore! The biggest prize of them all goes to {name}!"],
-    fffIntro: ["Fastest Finger First. Ten contestants, one question. The fastest correct answer takes the hot seat.", "Here's your Fastest Finger First question. Be quick, be right."],
-    fffWin: ["Fastest of them all! {name}, come to the hot seat.", "{name}, you were quickest. The hot seat is yours."],
-    fffClose: ["Nobody got it fully right, but {name} came closest. Come to the hot seat!", "Not perfect, but closest of all. {name}, the hot seat is yours."],
-    fffLose: ["{rival} was faster this time. Let's go again.", "Close, but {rival} got there first. One more round?"],
-    fifty: ["Two wrong answers, gone.", "Fifty-fifty. Now it's down to two."],
-    poll: ["Let's hear from the audience.", "Audience, please vote now."],
-    expert: ["Let's bring in our expert.", "Our expert is on the line."],
-    flip: ["A new question, for the same money.", "Flipping the question."],
+    q: ["Sawaal number {n}, {amt} ke liye.", "Yeh raha sawaal number {n}, {amt} ke liye.", "Aapki screen par sawaal number {n}, {amt} ke liye.", "{amt} ke liye, sawaal number {n}."],
+    q15: ["Sawaal number 15, ₹75 Lakh ke liye.", "₹75 Lakh ke liye, sawaal number 15. Ab bade sawaal shuru."],
+    q16: ["Ek crore rupaye ke liye, sawaal number 16.", "Sawaal number 16. Ek crore ka sawaal. Aaram se sochiye."],
+    q17: ["Aakhri sawaal. Saat crore rupaye ke liye.", "Sawaal number 17. Saat crore. Deviyon aur Sajjanon, yeh hai woh sawaal."],
+    noClock: ["Ab se ghadi nahi chalegi. Jitna chahe, utna sochiye.", "Ghadi ruk gayi hai. Aaram se sochiye."],
+    lockAsk: ["{L}? Lock kiya jaye?", "{L}... pakka? Lock kar dein?", "{L} par taala laga diya jaye?"],
+    locked: ["Computer ji, {L} lock kiya jaye.", "Computer ji, {L} par taala laga dijiye.", "{L} lock kar diya gaya hai."],
+    right: ["Sahi jawab! Aap jeet chuke hain {amt}.", "Bilkul sahi jawab! {amt} aapke hue.", "Sahi jawab! {amt}!", "Ekdum sahi! {amt} aapke khaate mein."],
+    padav: ["Badhaai ho! Pehla padav paar. {amt} ab aapke paas surakshit hain.", "Padav! {amt} ab aapse koi nahi le sakta."],
+    padav2: ["Doosra padav! {amt} ab pakka aapke.", "Badhaai ho, doosra padav paar! {amt} surakshit."],
+    wrong: ["Afsos, yeh galat jawab hai. Sahi jawab tha {L}: {opt}.", "Galat jawab. Sahi jawab tha {L}: {opt}.", "Oh, bahut kareeb the. Sahi jawab tha {L}: {opt}."],
+    timeup: ["Samay samaapt. Sahi jawab tha {L}: {opt}.", "Ghadi ne saath nahi diya. Sahi jawab tha {L}: {opt}."],
+    quit: ["Samajhdaari ka faisla. Aap le ja rahe hain {amt}. Sahi jawab tha {L}: {opt}.", "Aapne khel chhoda, {amt} ke saath. Waise, sahi jawab tha {L}: {opt}."],
+    end: ["{name}, aap ghar le ja rahe hain {amt}. Bahut badhiya khele!", "{amt}! Bahut bahut badhaai, {name}.", "Kya khel tha! {name} jeete {amt}."],
+    endZero: ["{name}, aaj kismat ne saath nahi diya. Phir aaiye!", "Is baar kuch nahi, {name}. Hot seat aapka intezaar karegi."],
+    crore: ["Ek crore! {name}, aap ban gaye hain crorepati!", "₹1 Crore! {name}, aaj itihaas ban gaya!"],
+    jackpot: ["Saat crore! {name}, aapne sab kuch jeet liya!", "₹7 Crore! Deviyon aur Sajjanon, {name} ne itihaas rach diya!"],
+    fffIntro: ["Fastest Finger First! Sabse tez, sabse sahi, wahi aayega hot seat par.", "Chaliye, Fastest Finger First. Tayyar?"],
+    fffWin: ["Sabse tez! {name}, aaiye hot seat par.", "{name}, aap sabse tez the. Hot seat aapki hai."],
+    fffClose: ["Poora sahi kisi ka nahi, par {name} sabse kareeb. Aaiye hot seat par!", "{name}, aap sabse kareeb the. Hot seat aapki."],
+    fffLose: ["Is baar {rival} aapse tez nikle. Ek baar aur?", "Kareeb the, par {rival} pehle pahunch gaye. Phir se?"],
+    fifty: ["Computer ji, do galat jawab hata dijiye.", "50:50. Ab bache sirf do."],
+    poll: ["Audience, ab aap vote kijiye.", "Chaliye, audience se poochte hain."],
+    expert: ["Chaliye, expert se baat karte hain.", "Hamare expert line par hain."],
+    flip: ["Sawaal badal dete hain, rakam wahi rahegi.", "Naya sawaal, usi rakam ke liye."],
   };
   const lastLine = {};
   function line(key, v = {}) {
@@ -208,6 +220,7 @@
       <span class="kbc-won" id="kbcWon"></span>
       <button class="kbc-x kbc-chat-btn" id="kbcChatBtn" type="button" hidden>Chat</button>
       <button class="kbc-x kbc-ladder-btn" id="kbcLadderBtn" type="button" aria-label="Show the money ladder">Ladder</button>
+      <button class="kbc-x kbc-snd" id="kbcSound" type="button" title="Sound on or off" aria-label="Sound"></button>
       <button class="kbc-x" id="kbcHelpBtn" type="button" title="How to play" aria-label="How to play">?</button>
       <button class="kbc-x" id="kbcExit" type="button" title="Back to Avdle">✕ <span>Exit</span></button>
     </header>
@@ -225,6 +238,7 @@
               <b id="kbcTn"></b>
             </div>
           </div>
+          <div class="kbc-plate" id="kbcPlate" aria-hidden="true"></div>
           <div class="kbc-q"><span class="kbc-qnum" id="kbcQnum"></span><p id="kbcQ"></p></div>
           <div class="kbc-opts" id="kbcOpts"></div>
           <div class="kbc-acts" id="kbcActs"></div>
@@ -316,6 +330,8 @@
         chatLog.replaceChildren();
       }
       syncChat();
+      const ph = window.PartyHook;
+      if (ph && ph.g === "kbc" && ph.onCode) ph.onCode(m.code);
       if (NET.onJoined) NET.onJoined();
       if (party()) {
         // arriving in the middle of a round, or just after one
@@ -536,7 +552,7 @@
   let T = 0; // bumps on every new step, so stale async steps stop
   const alive = (t) => t === T && !root.hidden;
   let seq = 0;
-  let playerName = store.get("name", "");
+  let playerName = (window.Profile && window.Profile.name()) || store.get("name", "");
   let mode = store.get("mode", "normal");
 
   function commit() {
@@ -586,7 +602,30 @@
       sayDone = fin;
     });
   }
-  $("#kbcSkip").addEventListener("click", () => sayDone && sayDone());
+  function hurryUp() {
+    if (sayDone) sayDone();
+    [...hurry].forEach((f) => f());
+  }
+  $("#kbcSkip").addEventListener("click", hurryUp);
+  $("#kbcBubble").addEventListener("click", (e) => {
+    if (e.target.closest("#kbcSkip") || !isLead()) return;
+    if (V.talk || hurry.size) hurryUp();
+  });
+  const sndBtn = $("#kbcSound");
+  const paintSnd = () => {
+    const on = SND.on();
+    sndBtn.innerHTML = on
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+    sndBtn.setAttribute("aria-pressed", String(on));
+    sndBtn.setAttribute("aria-label", on ? "Sound on (tap to mute)" : "Sound off (tap to turn on)");
+  };
+  sndBtn.addEventListener("click", () => {
+    SND.setOn(!SND.on());
+    paintSnd();
+    if (SND.on()) SND.preload();
+  });
+  paintSnd();
   const setHost = (mood, pose) => {
     V.mood = mood || null;
     V.pose = pose || null;
@@ -620,7 +659,12 @@
   );
   const SEEN = QBK.seen("kbc.seenQ", 5000);
   function draw(t, used, r) {
-    const pool = D.tiers[t].filter((q) => !used.has(q.id));
+    let pool = D.tiers[t].filter((q) => !used.has(q.id));
+    if (!pool.length) {
+      // a very long endless game has used the whole tier: start it over
+      for (const q of D.tiers[t]) used.delete(q.id);
+      pool = D.tiers[t].slice();
+    }
     let fresh = pool;
     if (!r) {
       // on your own, never repeat a question until you've had every one in this tier
@@ -666,7 +710,7 @@
     $("#kbcSay").textContent = V.say;
     $("#kbcBubble").classList.toggle("empty", !V.say);
     $("#kbcSkip").hidden = !(controller && V.talk && sayDone);
-    $("#kbcTag").textContent = V.scr === "play" || V.scr === "end" ? `${V.mode === "tough" ? "Tough" : "Normal"}${V.duo ? " · Two players" : V.party ? " · Group game" : ""}` : "";
+    $("#kbcTag").textContent = V.sur ? "🎲 Surprise me" : V.scr === "play" || V.scr === "end" ? `${V.endless ? "∞ Endless · " : ""}${V.mode === "tough" ? "Tough" : "Normal"}${V.duo ? " · Two players" : V.party ? " · Group game" : ""}` : "";
     renderLadder();
 
     // the question area
@@ -675,7 +719,10 @@
     if (playing) {
       if (V.q.id !== lastQid) {
         lastQid = V.q.id;
-        $("#kbcQnum").textContent = `Question ${V.i + 1} of ${N} · ${money(LADDER[V.i])}`;
+        $("#kbcQnum").textContent = V.sur ? `Surprise question ${V.sur}` : V.endless ? `∞ Question ${V.endless.asked}${V.endless.lap > 1 ? ` · lap ${V.endless.lap}` : ""} · rung ${V.i + 1} of ${N}` : `Question ${V.i + 1} of ${N}`;
+        const plate = $("#kbcPlate");
+        plate.replaceChildren(el("small", null, PADAV.has(V.i) ? "Padav question for" : V.i >= 14 ? "Big money" : "Playing for"), el("b", null, money(LADDER[V.i])));
+        plate.classList.toggle("big", V.i >= 14);
         $("#kbcQ").textContent = V.q.q;
         playEl.classList.remove("in");
         void playEl.offsetWidth;
@@ -685,7 +732,7 @@
             const b = el("button", "kbc-opt");
             b.type = "button";
             b.dataset.j = j;
-            b.append(el("span", "kbc-l", LETTERS[j] + ":"), el("span", "kbc-t", txt), el("span", "kbc-pct"), el("span", "kbc-sug"));
+            b.append(el("span", "kbc-l", LETTERS[j] + ":"), el("span", "kbc-t", txt), el("span", "kbc-pct"), el("span", "kbc-sug"), el("span", "kbc-xp"));
             b.addEventListener("click", () => tapOption(j));
             return b;
           })
@@ -702,6 +749,8 @@
         b.classList.toggle("tense", V.tense && V.sel === j);
         b.disabled = gone || V.phase !== "answer";
         b.querySelector(".kbc-pct").textContent = V.poll && !gone ? V.poll[j] + "%" : "";
+        b.classList.toggle("xp", V.xp === j && !gone && V.ans < 0);
+        b.querySelector(".kbc-xp").textContent = V.xp === j && !gone && V.ans < 0 ? "Expert's pick" : "";
         b.querySelector(".kbc-sug").textContent = V.duo && V.suggest === j && V.phase === "answer" ? (NET.role === "partner" ? "your pick" : `${V.names.partner} thinks`) : "";
       });
       lifeEl.replaceChildren(
@@ -732,7 +781,8 @@
         if (controller) {
           const lock = button(V.sel >= 0 ? `Lock ${LETTERS[V.sel]}` : "Pick an answer", "gold", lockIn);
           lock.disabled = V.sel < 0;
-          actsEl.append(button(`Quit with ${money(V.won)}`, "ghost", quitGame), lock);
+          if (V.sur) actsEl.append(lock);
+          else actsEl.append(button(V.endless ? "End the game" : `Quit with ${money(V.won)}`, "ghost", quitGame), lock);
         } else actsEl.append(el("p", "kbc-hint", `Tap an answer to suggest it. ${V.names.lead} locks it in.`));
       }
     }
@@ -770,7 +820,11 @@
     if (f.k === "pataka" && fireworks) fireworks.fire(f.level);
     if (f.k === "celebrate") {
       if (fireworks) fireworks.fire(3);
-      if (celebration) celebration.play({ title: f.title, sub: f.sub, outfit: FX.OUTFITS[V.outfit % FX.OUTFITS.length], ms: f.ms });
+      const PRT = window.KBCPortrait;
+      // the winner joins the host on stage, looking the same every time for the same name
+      const player = PRT ? PRT.person(V.names.lead || playerName || "Contestant") : null;
+      // tapping it away moves the game on straight away
+      if (celebration) celebration.play({ title: f.title, sub: f.sub, outfit: FX.OUTFITS[V.outfit % FX.OUTFITS.length], ms: f.ms, jackpot: f.jackpot, player }).then(hurryUp);
     }
   }
   function fx(o) {
@@ -855,13 +909,44 @@
         setTimeout(() => ok.focus(), 60);
       } else b.append(waitNote());
     } else if (m.k === "expert") {
+      // a video call: the expert's face, what they say (typed out as they talk), and their pick
       const b = box(layer, "kbc-expert");
-      b.append(el("p", "kbc-eyebrow", "Ask the expert"));
+      const PR = window.KBCPortrait;
+      const cam = el("div", "kbc-xcam");
+      const cv = el("canvas");
+      cam.append(cv, el("span", "kbc-xlive", "● On the line"));
       const who = el("div", "kbc-expert-who");
-      const nm = el("div");
-      nm.append(el("b", null, m.who), el("small", null, m.role));
-      who.append(el("span", "kbc-expert-av", m.who.replace(/^(Dr\.|Prof\.|Col\.|Pandit)\s+/, "").charAt(0)), nm);
-      b.append(who, el("p", "kbc-expert-say", m.text));
+      who.append(el("b", null, m.who), el("small", null, m.role));
+      const sayEl = el("p", "kbc-expert-say");
+      const pickEl = el("div", "kbc-xpick");
+      pickEl.append(el("small", null, "Suggests"), el("b", null, `${LETTERS[m.guess]}: ${V.q ? V.q.opts[m.guess] : ""}`), el("em", null, `${m.p}% sure`));
+      pickEl.hidden = true;
+      b.append(el("p", "kbc-eyebrow", "Ask the expert"), cam, who, sayEl, pickEl);
+      let face = null;
+      if (PR) {
+        face = PR.Portrait(cv, PR.person(m.who));
+        face.start();
+        face.talk(true);
+      }
+      const words = m.text.split(" ");
+      let n = 0;
+      const typer = setInterval(() => {
+        if (!sayEl.isConnected) {
+          clearInterval(typer);
+          if (face) face.stop();
+          return;
+        }
+        n++;
+        sayEl.textContent = words.slice(0, n).join(" ");
+        if (n >= words.length) {
+          clearInterval(typer);
+          if (face) {
+            face.talk(false);
+            face.mood(m.p >= 70 ? "happy" : null);
+          }
+          pickEl.hidden = false;
+        }
+      }, 120);
       if (controller) {
         const ok = button("Thank you", "gold", closeLife);
         b.append(row(ok));
@@ -881,6 +966,7 @@
     return o;
   }
   function showIntro() {
+    introAt = 0;
     T++;
     G = null;
     stopTimer();
@@ -896,6 +982,7 @@
     const inp = el("input");
     inp.maxLength = 20;
     inp.placeholder = "Your name";
+    if (window.Profile && window.Profile.name()) playerName = window.Profile.name();
     inp.value = playerName;
     inp.autocomplete = "nickname";
     name.append(el("span", null, "Your name"), inp);
@@ -928,7 +1015,7 @@
         store.set("mode", v);
       })
     );
-    let players = store.get("players", "solo");
+    let players = store.get("players", "solo") === "party" ? "party" : "solo"; // the old two-player mode is gone
     const fffRow = el("label", "kbc-switch");
     const fffBox = el("input");
     fffBox.type = "checkbox";
@@ -938,7 +1025,7 @@
     fw.append(el("b", null, "Fastest Finger First"), el("small", null, "Race nine others to the hot seat first"));
     fffRow.append(fffBox, el("i"), fw);
     b.append(
-      seg("Players", [["solo", "Solo", "Just you"], ["duo", "With a partner", "You lock; they help and chat"], ["party", "Group game", "Up to 8, same questions"]], players, (v) => {
+      seg("Players", [["solo", "Solo", "Just you"], ["party", "With friends", "One room, everyone plays the same questions"]], players, (v) => {
         players = v;
         store.set("players", v);
         fffRow.hidden = v !== "solo";
@@ -950,6 +1037,7 @@
     const go = button("Play  →", "gold big", () => {
       getName();
       store.set("name", playerName);
+      if (window.Profile) window.Profile.setName(playerName);
       if (players === "duo") return showLobby();
       if (players === "party") return showPartyLobby(true);
       V.outfit = newOutfit(); // one outfit for the whole game, Fastest Finger First included
@@ -960,9 +1048,20 @@
     const join = button("Join a friend's room", "", () => {
       getName();
       store.set("name", playerName);
+      if (window.Profile) window.Profile.setName(playerName);
       showJoin();
     });
-    b.append(row(join, go));
+    // endless: climb, drop back to your padav on a miss, and go again
+    const inf = button("∞ Endless", "", () => {
+      getName();
+      store.set("name", playerName);
+      if (window.Profile) window.Profile.setName(playerName);
+      V.outfit = newOutfit();
+      local.replaceChildren();
+      startGame(null, { endless: true });
+    });
+    inf.title = "Never ends: a wrong answer drops you to your last padav, and after ₹7 Crore a new lap starts.";
+    b.append(row(join, inf, go));
     inp.addEventListener("keydown", (e) => e.key === "Enter" && go.click());
     setTimeout(() => (playerName ? go : inp).focus(), 50);
   }
@@ -1012,7 +1111,7 @@
       netConnect(() => netSend({ t: "create", name: playerName }));
     }
   }
-  function showJoin(code) {
+  function showJoin(code, auto) {
     const b = box(local, "kbc-lobby");
     b.append(el("p", "kbc-eyebrow", "Two players"), el("h3", "kbc-h", "Join a room"));
     if (needServer(b)) return;
@@ -1037,6 +1136,7 @@
       if (c.length !== 4) return (err.textContent = "Enter the 4-letter room code.");
       playerName = nin.value.trim().slice(0, 20) || "Partner";
       store.set("name", playerName);
+      if (window.Profile) window.Profile.setName(playerName);
       err.textContent = "";
       status.textContent = "Joining…";
       NET.onError = (msg) => {
@@ -1067,6 +1167,7 @@
     b.append(name, f, err, status, row(button("Back", "", showIntro), go));
     cin.addEventListener("input", () => (cin.value = cin.value.toUpperCase().replace(/[^A-Z]/g, "")));
     cin.addEventListener("keydown", (e) => e.key === "Enter" && go.click());
+    if (auto && code && playerName) return go.click();
     setTimeout(() => (code ? go : cin).focus(), 50);
   }
 
@@ -1117,7 +1218,7 @@
             })
           );
         }
-        note.textContent = `Up to 8 players. Everyone gets the same ${N} questions and plays at their own pace. If you're out, you can watch the others, and everyone can chat. Most money wins.`;
+        note.textContent = `Anyone with the code can join. Everyone gets the same ${N} questions and plays at their own pace. If you're out, watch the others or leave. Most money wins.`;
         start.hidden = false;
         start.disabled = online < 2;
       } else {
@@ -1262,6 +1363,7 @@
     V.q = null;
     V.modal = null;
     setHost(null, "open");
+    playIntro();
     await say(line("fffIntro"));
     if (!alive(t)) return;
     let k;
@@ -1269,7 +1371,13 @@
     do k = Math.floor(Math.random() * D.fff.length);
     while (D.fff.length > 1 && k === last);
     store.set("fffLast", k);
-    const [q, items, order, why] = D.fff[k];
+    const [q, rawItems, rawOrder, why] = D.fff[k];
+    // shuffle the four every time, so the list never starts in the right order
+    let perm;
+    do perm = shuffle([0, 1, 2, 3]);
+    while (rawOrder.every((o, n) => perm.indexOf(o) === n));
+    const items = perm.map((j) => rawItems[j]);
+    const order = rawOrder.map((o) => perm.indexOf(o));
     const b = box(local, "kbc-fff");
     b.append(el("p", "kbc-eyebrow", "Fastest Finger First"), el("h3", "kbc-h", q));
     const clock = el("div", "kbc-fff-clock", "Get ready…");
@@ -1287,7 +1395,16 @@
     });
     const submit = button("Submit order", "gold", () => finish());
     submit.disabled = true;
-    b.append(clock, tiles, seqEl, row(button("Clear", "", () => ((picks.length = 0), sync())), submit));
+    // leave at any point: back to the start screen
+    const leave = button("Leave", "", () => {
+      done = true;
+      clearInterval(tick);
+      T++;
+      SND.bed(null);
+      local.replaceChildren();
+      showIntro();
+    });
+    b.append(clock, tiles, seqEl, row(leave, button("Clear", "", () => ((picks.length = 0), sync())), submit));
     function sync() {
       btns.forEach((x, j) => {
         const p = picks.indexOf(j);
@@ -1315,6 +1432,7 @@
       if (done || !started) return;
       done = true;
       clearInterval(tick);
+      SND.bed(null);
       if (!alive(t)) return;
       const secs = (performance.now() - t0) / 1000;
       const got = picks.length === 4 ? picks.filter((p, n) => p === order[n]).length : 0;
@@ -1328,6 +1446,7 @@
     say("Go!", { ms: 800 });
     t0 = performance.now();
     started = true;
+    SND.bed("clock");
     btns[0].focus();
     tick = setInterval(() => {
       if (!alive(t)) return clearInterval(tick);
@@ -1352,13 +1471,20 @@
     rows.sort((a, b) => (a.ok !== b.ok ? (a.ok ? -1 : 1) : a.s - b.s));
     const b = box(local, "kbc-fff");
     b.append(el("p", "kbc-eyebrow", "Fastest Finger First"), el("h3", "kbc-h", r.q));
+    // as on the show: the right order lights up one answer at a time, then the contestants' times
     const ans = el("ol", "kbc-fff-answer");
-    r.order.forEach((j) => ans.append(el("li", null, `${LETTERS[j]}: ${r.items[j]}`)));
+    r.order.forEach((j, n) => {
+      const li = el("li", "kbc-opt shown");
+      li.style.setProperty("--d", `${0.3 + n * 0.75}s`);
+      li.append(el("span", "kbc-l", LETTERS[j] + ":"), el("span", "kbc-t", r.items[j]));
+      ans.append(li);
+    });
     b.append(el("p", "kbc-label", "Right order"), ans, el("p", "kbc-why", r.why));
     const tbl = el("ol", "kbc-fff-board");
     rows.forEach((x, k) => {
       const li = el("li", (x.me ? "me " : "") + (x.ok ? "ok" : "no"));
-      li.style.setProperty("--d", `${k * 0.07}s`);
+      li.style.setProperty("--d", `${3.4 + k * 0.12}s`);
+      if (k === 0 && x.ok) li.classList.add("win");
       li.append(el("span", null, x.n), el("b", null, x.ok ? x.s.toFixed(2) + " s" : x.me ? `${r.got}/4 in place` : "wrong"));
       tbl.append(li);
     });
@@ -1380,8 +1506,9 @@
   // =====================================================================
   // Hot seat (solo, or the lead in two-player)
   // =====================================================================
-  async function startGame(round) {
+  async function startGame(round, o = {}) {
     const t = ++T;
+    SND.bed(null);
     const used = new Set();
     const m = round ? round.mode : mode;
     const tiers = TIERS[m] || TIERS.normal;
@@ -1392,7 +1519,7 @@
       qs = tiers.map((tier) => draw(tier, used, r));
       alt = tiers.map((tier) => draw(tier, used, r));
     } else qs = tiers.map((tier) => draw(tier, used));
-    G = { used, tiers, qs, alt, log: [], expert: null, party: !!round, end: null };
+    G = { used, tiers, qs, alt, log: [], expert: null, party: !!round, end: null, endless: o.endless ? { asked: 0, right: 0, best: 0, lap: 1 } : null };
     const outfit = V.outfit;
     V = blankV();
     V.outfit = outfit;
@@ -1403,24 +1530,32 @@
     V.scr = "play";
     lastQid = lastModal = null;
     setHost("happy", "namaste");
-    await say(duo() ? line("welcomeDuo", { name: playerName, partner: V.names.partner }) : line("welcome", { name: playerName }), { ms: 3200 });
+    playIntro();
+    await say(duo() ? line("welcomeDuo", { name: playerName, partner: V.names.partner }) : line("welcome", { name: playerName }), { ms: 5200 });
     if (!alive(t)) return;
     askQuestion();
   }
 
   async function askQuestion() {
     const t = ++T;
+    if (G.endless) {
+      G.qs[V.i] = draw(G.tiers[V.i], G.used);
+      G.endless.asked++;
+      V.endless = { ...G.endless };
+    }
     const q = Q();
+    SND.bed(null);
+    SND.play("asking", { solo: true });
     markSeen(q.id);
     stopTimer();
     if (fireworks) fireworks.stop();
     G.expert = null;
-    Object.assign(V, { q: { id: q.id, q: q.q, opts: q.opts }, shown: 0, removed: [], poll: null, sel: -1, phase: "reading", ans: -1, timer: null, modal: null, suggest: -1, tense: false });
+    Object.assign(V, { q: { id: q.id, q: q.q, opts: q.opts }, shown: 0, removed: [], poll: null, sel: -1, phase: "reading", ans: -1, timer: null, modal: null, suggest: -1, tense: false, xp: -1 });
     setHost(V.i >= 14 ? "proud" : null, null);
-    const intro = V.i === 14 ? line("q15") : V.i === 15 ? line("q16") : V.i === 16 ? line("q17") : line("q", { n: V.i + 1, amt: money(LADDER[V.i]) });
+    const intro = V.sur ? `A surprise question, for ${money(LADDER[V.i])}.` : V.i === 14 ? line("q15") : V.i === 15 ? line("q16") : V.i === 16 ? line("q17") : line("q", { n: V.i + 1, amt: money(LADDER[V.i]) });
     await say(intro, { ms: V.i >= 14 ? 2600 : 1500 });
     if (!alive(t)) return;
-    if (V.i === 10) {
+    if (V.i === 10 && !V.sur) {
       await say(line("noClock"), { ms: 2000 });
       if (!alive(t)) return;
     }
@@ -1466,6 +1601,8 @@
     nudge.count = 0;
     const start = Date.now();
     TM.paused = false;
+    // the clock music while the clock runs; the suspense bed when there is no clock
+    SND.bed(sec ? "clock" : "suspense");
     TM.id = setInterval(() => {
       if (!alive(t) || V.phase !== "answer") return;
       const now = Date.now();
@@ -1519,6 +1656,7 @@
     V.phase = "locked";
     V.timer = null;
     setHost("think", null);
+    SND.bed("suspense");
     await say(line("locked", { L: LETTERS[V.sel] }), { ms: 1200 });
     if (!alive(t)) return;
     V.tense = true;
@@ -1526,6 +1664,7 @@
     commit();
     await wait(1400 + Math.min(4, Q().tier) * 450 + (V.i >= 14 ? 900 : 0));
     if (!alive(t)) return;
+    SND.bed(null);
     V.tense = false;
     reveal(t);
   }
@@ -1534,7 +1673,12 @@
     const right = V.sel === q.ans;
     V.ans = q.ans;
     G.log.push({ i: V.i, right });
+    if (G.endless) {
+      if (right) G.endless.right++;
+      G.endless.best = Math.max(G.endless.best, right ? LADDER[V.i] : 0);
+    }
     if (!right) {
+      SND.play("wrong", { solo: true });
       setHost("sad", null);
       V.won = safeBelow(V.i);
       await say(line("wrong", { L: LETTERS[q.ans], opt: q.opts[q.ans] }), { ms: 2400 });
@@ -1542,18 +1686,21 @@
       return solution("wrong");
     }
     V.won = LADDER[V.i];
+    // the right-answer sting; the 7-crore music only for the jackpot
+    SND.play(V.i === N - 1 ? "win" : "right", { solo: true });
     if (V.i >= 15) {
       // one crore, or seven: the host leaves his desk and celebrates across the whole wall
       setHost("laugh", "cheer");
-      fx({ k: "celebrate", title: V.i === 16 ? "₹7 CRORE!" : "₹1 CRORE!", sub: playerName.toUpperCase(), ms: 6500 });
-      say(line(V.i === 16 ? "jackpot" : "crore", { name: playerName }), { ms: 6000 });
-      await wait(6700);
+      const jackpot = V.i === 16;
+      fx({ k: "celebrate", title: jackpot ? "₹7 CRORE!" : "₹1 CRORE!", sub: (V.names.lead || playerName || "YOU").toUpperCase(), ms: jackpot ? 11000 : 6500, jackpot });
+      say(line(jackpot ? "jackpot" : "crore", { name: playerName }), { ms: jackpot ? 10000 : 6000 });
+      await wait(jackpot ? 11200 : 6700);
       if (!alive(t)) return;
-      if (V.i === 16) return endGame(true);
+      if (V.i === 16 && !G.endless) return endGame(true);
       setHost("proud", "clap");
       return solution("right");
     }
-    if (PADAV.has(V.i)) {
+    if (PADAV.has(V.i) && !V.sur) {
       setHost("proud", "clap");
       V.banner = { id: ++seq, title: V.i === 4 ? "FIRST PADAV" : "SECOND PADAV", sub: money(V.won) + " is safe" };
       fx({ k: "pataka", level: 2 });
@@ -1574,6 +1721,9 @@
     V.ans = q.ans;
     V.timer = null;
     G.log.push({ i: V.i, right: false });
+    SND.bed(null);
+    SND.play("wrong", { solo: true });
+    if (G.endless) V.won = safeBelow(V.i);
     setHost("sad", null);
     // as on the show, running out of time ends the game with what you've already won
     await say(line("timeup", { L: LETTERS[q.ans], opt: q.opts[q.ans] }), { ms: 2400 });
@@ -1583,9 +1733,13 @@
   async function quitGame() {
     if (V.phase !== "answer" || !isLead()) return;
     TM.paused = true;
-    const ok = await ask("Quit the game?", `You'll walk away with ${money(V.won)}. You'll still see the right answer.`, `Quit with ${money(V.won)}`, "Keep playing");
+    SND.bed("suspense");
+    const ok = G.endless
+      ? await ask("End the endless game?", `You'll see this question's answer, then your best run.`, "End the game", "Keep playing")
+      : await ask("Quit the game?", `You'll walk away with ${money(V.won)}. You'll still see the right answer.`, `Quit with ${money(V.won)}`, "Keep playing");
     if (!ok || V.phase !== "answer") {
       TM.paused = false;
+      if (V.phase === "answer") SND.bed(V.timer ? "clock" : "suspense");
       return;
     }
     const t = ++T;
@@ -1614,7 +1768,8 @@
     const b = box(layer, "kbc-sol " + m.kind);
     const head = el("div", "kbc-sol-head");
     const chip = { right: "✓ Correct", wrong: "✗ Wrong answer", timeup: "Time's up", quit: "You quit" }[m.kind];
-    head.append(el("span", "kbc-chip " + m.kind, chip), el("span", "kbc-sol-amt", m.kind === "right" ? `Won ${money(V.won)}` : `Taking home ${money(V.won)}`));
+    const amtText = V.sur ? (m.kind === "right" ? `Worth ${money(LADDER[m.i])}` : "No money this time") : G && G.endless && m.kind !== "right" && m.kind !== "quit" ? `Back to ${money(V.won)}` : m.kind === "right" ? `Won ${money(V.won)}` : `Taking home ${money(V.won)}`;
+    head.append(el("span", "kbc-chip " + m.kind, chip), el("span", "kbc-sol-amt", amtText));
     b.append(head, el("p", "kbc-sol-q", `Q${m.i + 1}. ${V.q.q}`));
     const list = el("ul", "kbc-sol-opts");
     V.q.opts.forEach((o, j) => {
@@ -1626,8 +1781,35 @@
     });
     b.append(list, el("p", "kbc-label", "Solution"), el("p", "kbc-why", m.why));
     if (m.expert) b.append(el("p", "kbc-expert-note", m.expert));
-    if (m.kind === "right" && PADAV.has(m.i)) b.append(el("p", "kbc-safe-note", `${money(V.won)} is now safe. You can't leave with less.`));
+    if (m.kind === "right" && PADAV.has(m.i) && !V.sur) b.append(el("p", "kbc-safe-note", G && G.endless ? `${money(V.won)} is a padav: a wrong answer now only drops you back to here.` : `${money(V.won)} is now safe. You can't leave with less.`));
     if (!controller) return b.append(waitNote());
+    if (V.sur && G && G.surprise) {
+      const s = G.surprise;
+      const nx = button("Next surprise 🎲", "gold big", () => (close(true), s.onNext()));
+      b.append(row(button("Back home", "", () => (close(true), s.onStop())), nx));
+      setTimeout(() => nx.focus(), 60);
+      return;
+    }
+    if (G && G.endless && m.kind !== "quit") {
+      // endless: a right answer climbs, a wrong one drops you to the last padav; after ₹7 Crore a new lap starts
+      const top = m.kind === "right" && m.i === N - 1;
+      const to = m.kind === "right" ? (top ? 0 : m.i + 1) : m.i > 9 ? 10 : m.i > 4 ? 5 : 0;
+      const label = top ? "₹7 Crore! Start lap " + (G.endless.lap + 1) + "  →" : m.kind === "right" ? `Next: ${money(LADDER[to])} question  →` : `Keep going from ${money(LADDER[to])}  →`;
+      const nx = button(label, "gold big", () => {
+        if (top) {
+          G.endless.lap++;
+          for (const [k] of LIFE) V.life[k] = true; // a new lap brings the lifelines back
+          V.won = 0;
+        }
+        V.i = to;
+        V.modal = null;
+        askQuestion();
+      });
+      b.append(el("p", "kbc-p small center", `∞ ${G.endless.right} right of ${G.endless.asked}${G.endless.best ? ` · best ${money(G.endless.best)}` : ""}`));
+      b.append(row(button("End the game", "", () => endGame(false)), nx));
+      setTimeout(() => nx.focus(), 60);
+      return;
+    }
     const next =
       m.kind === "right" && m.i < N - 1
         ? button(`Next: ${money(LADDER[m.i + 1])} question  →`, "gold big", () => {
@@ -1659,21 +1841,26 @@
       say(line("fifty"), { ms: 1400 });
     } else if (k === "poll") {
       TM.paused = true;
+      SND.bed("suspense");
       V.poll = makePoll(q);
       V.modal = { id: ++seq, k: "poll", p: V.poll };
       say(line("poll"), { ms: 1400 });
     } else if (k === "expert") {
       TM.paused = true;
+      SND.bed("suspense");
       await say(line("expert"), { ms: 1300 });
       if (t !== T || V.phase !== "answer") return;
       const x = expertAdvice(q);
       G.expert = x;
-      V.modal = { id: ++seq, k: "expert", who: x.who, role: x.role, text: x.text };
+      V.xp = x.guess;
+      V.modal = { id: ++seq, k: "expert", who: x.who, role: x.role, text: x.text, guess: x.guess, p: x.p };
       setHost("think", "think");
       commit();
     } else if (k === "flip") {
       stopTimer();
       V.phase = "reading";
+      SND.bed(null);
+      SND.play("asking", { solo: true });
       await say(line("flip"), { ms: 1300 });
       if (t !== T) return;
       const t2 = ++T;
@@ -1684,7 +1871,7 @@
       const nq = G.qs[V.i];
       markSeen(nq.id);
       G.expert = null;
-      Object.assign(V, { q: { id: nq.id, q: nq.q, opts: nq.opts }, shown: 0, removed: [], poll: null, sel: -1, suggest: -1 });
+      Object.assign(V, { q: { id: nq.id, q: nq.q, opts: nq.opts }, shown: 0, removed: [], poll: null, sel: -1, suggest: -1, xp: -1 });
       commit();
       await revealOptions(t2);
     }
@@ -1693,6 +1880,7 @@
     if (!isLead()) return;
     V.modal = null;
     TM.paused = false;
+    SND.bed(V.timer ? "clock" : "suspense");
     nudge.last = Date.now();
     setHost(null, null);
     commit();
@@ -1720,7 +1908,7 @@
     const clue = sure ? clueFrom(q) : null;
     if (clue) parts.push(fill(pick(X_CLUE), { c: clue }));
     parts.push(fill(pick(sure ? X_SURE : X_UNSURE), { L: LETTERS[guess], opt: q.opts[guess], p }));
-    return { who, role, text: parts.join(" "), guess };
+    return { who, role, text: parts.join(" "), guess, p };
   }
 
   // =====================================================================
@@ -1729,12 +1917,31 @@
   async function endGame(jackpot) {
     const t = ++T;
     stopTimer();
+    SND.bed(null);
     const amt = V.won;
     V.phase = "done";
     V.scr = "end";
     V.q = null;
+    if (G.endless) {
+      SND.bed(null);
+      V.modal = { id: ++seq, k: "end", amt: G.endless.best, jackpot: false, right: G.endless.right, asked: G.endless.asked, laps: G.endless.lap, endless: true };
+      if (window.Profile) window.Profile.record("kbc", G.endless.best, money(G.endless.best));
+      V.phase = "done";
+      setHost(G.endless.best ? "proud" : "sad", G.endless.best ? "namaste" : null);
+      if (G.endless.best) fx({ k: "pataka", level: 2 });
+      commit();
+      await wait(500);
+      if (!alive(t)) return;
+      say(G.endless.best ? `${V.names.lead}, your best rung tonight was ${money(G.endless.best)}. Well played!` : `${V.names.lead}, come back and climb again.`, { ms: 4200 });
+      return;
+    }
     V.modal = { id: ++seq, k: "end", amt, jackpot, right: G.log.filter((x) => x.right).length, quit: G.log.some((x) => x.quit) };
-    if (G.party && party()) netSend({ t: "done", won: amt, right: V.modal.right, how: jackpot ? "top" : G.end || "wrong" });
+    if (window.Profile && isLead()) window.Profile.record("kbc", amt, money(amt));
+    if (G.party && party()) {
+      netSend({ t: "done", won: amt, right: V.modal.right, how: jackpot ? "top" : G.end || "wrong" });
+      const ph = window.PartyHook;
+      if (ph && ph.g === "kbc" && ph.onDone) ph.onDone({ value: amt, label: money(amt) });
+    }
     if (amt) {
       setHost(jackpot ? "laugh" : "proud", "namaste");
       fx({ k: "pataka", level: jackpot || amt >= 1e6 ? 3 : 2 });
@@ -1756,7 +1963,11 @@
     const amtEl = el("b", null, "0");
     amtBox.append(el("small", null, "₹"), amtEl);
     cheque.append(top, pay, el("div", "kbc-cq-words", amountInWords(m.amt)), amtBox, el("div", "kbc-cq-sign", "Host"));
-    b.append(el("p", "kbc-eyebrow", m.jackpot ? "Crorepati!" : "Game over"), cheque, el("p", "kbc-p center", `${m.right} of ${N} answered correctly${m.quit ? " · walked away while ahead" : ""}.`));
+    b.append(
+      el("p", "kbc-eyebrow", m.endless ? "∞ Endless · your best rung" : m.jackpot ? "Crorepati!" : "Game over"),
+      cheque,
+      el("p", "kbc-p center", m.endless ? `${m.right} of ${m.asked} answered correctly${m.laps > 1 ? ` · ${m.laps - 1} full lap${m.laps > 2 ? "s" : ""} to ₹7 Crore` : ""}.` : `${m.right} of ${N} answered correctly${m.quit ? " · walked away while ahead" : ""}.`)
+    );
     if (V.party && party()) {
       // group game: your result goes on the board; watch the others until everyone's done
       if (controller) {
@@ -1770,7 +1981,8 @@
           button("Exit", "", () => close(true)),
           button("Play again", "gold", () => {
             V.outfit = newOutfit();
-            if (!duo() && store.get("fff", true)) startFFF();
+            if (m.endless) startGame(null, { endless: true });
+            else if (!duo() && store.get("fff", true)) startFFF();
             else startGame();
           })
         )
@@ -1789,7 +2001,17 @@
   // =====================================================================
   // Help
   // =====================================================================
+  // the theme music when a game starts (once: not again when Fastest Finger hands over to the game)
+  let introAt = 0;
+  function playIntro() {
+    if (Date.now() - introAt < 90000) return;
+    introAt = Date.now();
+    SND.play("intro", { solo: true });
+  }
+  let helpOpen = null;
   function showHelp() {
+    // the ? button closes it again
+    if (helpOpen && helpOpen.box.isConnected) return helpOpen();
     const prev = [...local.childNodes];
     if (isLead()) TM.paused = true;
     const b = box(local, "kbc-help");
@@ -1801,8 +2023,7 @@
       ["▣", "Padav", "₹10,000 (Q5) and ₹3,20,000 (Q10) are padavs. A wrong answer drops you back to the last padav you passed."],
       ["✚", "Four lifelines", "50:50, Audience poll, Ask the expert and Flip the question. The clock pauses while you use one."],
       ["◐", "Normal or Tough", "Normal climbs like the show, from everyday questions to deep cuts. Tough starts hard and stays hard."],
-      ["⚇", "Two players", "Create a room and share the code. You lock the answers and use the lifelines; your partner sees everything, taps an answer to suggest it, and you both chat."],
-      ["♛", "Group game", "Up to 8 players get the same questions and play at the same time. If you're out, tap anyone on the board to watch them live. Everyone can chat, and the results show who won how much."],
+      ["♛", "With friends", "One room, as many players as you like, the same questions for everyone. If you're out, tap anyone on the board to watch them live, or leave. Most money wins."],
       ["⌨", "Keys", "A–D or 1–4 to choose, Enter to lock in and to move on."],
     ].forEach(([i, h, s], k) => {
       const li = el("li");
@@ -1813,10 +2034,15 @@
       ol.append(li);
     });
     b.append(ol);
-    const ok = button("Got it", "gold", () => {
+    const shut = () => {
+      helpOpen = null;
       local.replaceChildren(...prev);
       TM.paused = false;
-    });
+    };
+    helpOpen = shut;
+    shut.box = b;
+    b.parentElement.addEventListener("click", (e) => e.target === b.parentElement && shut());
+    const ok = button("Got it", "gold", shut);
     b.append(row(ok));
     setTimeout(() => ok.focus(), 50);
   }
@@ -1840,14 +2066,66 @@
     }
   });
 
+  // Surprise me: one question from a random rung, then back to Avdle (or the next surprise)
+  function startSurprise(s) {
+    showIntro();
+    local.replaceChildren();
+    const used = new Set();
+    const tiers = TIERS[mode] || TIERS.normal;
+    const i = Math.floor(Math.random() * 14);
+    const qs = tiers.map(() => null);
+    qs[i] = draw(tiers[i], used);
+    G = { used, tiers, qs, alt: null, log: [], expert: null, party: false, end: null, endless: null, surprise: s };
+    const outfit = newOutfit();
+    V = blankV();
+    V.outfit = outfit;
+    V.mode = mode;
+    V.names = { lead: playerName || "Contestant", partner: "" };
+    V.scr = "play";
+    V.i = i;
+    V.sur = s.n;
+    lastQid = lastModal = null;
+    askQuestion();
+  }
   function open(opts = {}) {
     root.hidden = false;
     document.body.classList.add("kbc-open");
+    // this runs inside the tap that opened Crorepati: the one moment browsers let sound start
+    SND.unlock && SND.unlock();
+    if (opts.surprise) {
+      if (hostLED) requestAnimationFrame(() => hostLED.start());
+      return startSurprise(opts.surprise);
+    }
+    // from Avdle's Play with friends: Normal or Tough, then a two-player or group room
+    if (opts.mode) {
+      mode = opts.mode;
+      store.set("mode", mode);
+    }
+    if (opts.duo) {
+      store.set("players", "duo");
+      showIntro();
+      if (playerName) showLobby();
+      if (hostLED) requestAnimationFrame(() => hostLED.start());
+      return;
+    }
+    if (opts.party) {
+      // from Avdle's Play with friends: straight to a group room (or the intro with Group picked, to get a name)
+      store.set("players", "party");
+      showIntro();
+      if (playerName) showPartyLobby(true);
+      if (hostLED) requestAnimationFrame(() => hostLED.start());
+      return;
+    }
     showIntro();
-    if (opts.join) showJoin(opts.join);
+    if (opts.join) showJoin(opts.join, opts.auto);
     if (hostLED) requestAnimationFrame(() => hostLED.start());
   }
   async function close(force) {
+    if (!force && G && G.surprise) {
+      const s = G.surprise;
+      await close(true);
+      return s.onStop();
+    }
     const mid = V.scr === "play" && isLead() && V.phase !== "done";
     if (!force && mid) {
       TM.paused = true;
@@ -1859,6 +2137,7 @@
     }
     T++;
     stopTimer();
+    SND.stopAll();
     if (sayDone) sayDone();
     if (fireworks) fireworks.stop();
     if (celebration) celebration.stop();

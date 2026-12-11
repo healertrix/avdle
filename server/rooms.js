@@ -293,6 +293,11 @@ function connect(ws) {
     if (!m || typeof m.t !== "string") return;
 
     switch (m.t) {
+      case "probe": {
+        // which game a code belongs to, so one Join box works for every game
+        const r = rooms.get(String(m.code || "").toUpperCase().trim().slice(0, 4));
+        return send(ws, { t: "probe", code: r ? r.code : null, game: r ? r.game : null });
+      }
       case "create":
       case "join": {
         if (me) return fail("You're already in a room.");

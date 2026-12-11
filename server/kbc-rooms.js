@@ -12,7 +12,7 @@
 const rooms = new Map(); // code -> room
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 const MAX_STATE = 24000;
-const PARTY_MAX = 8;
+const PARTY_MAX = 100; // "no limit" in practice; a cap only so one room can't swamp the server
 const randInt = (n) => {
   const a = new Uint32Array(1);
   globalThis.crypto.getRandomValues(a);
@@ -36,16 +36,68 @@ function send(ws, m) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
 }
 const seated = (room) => room.seats.filter(Boolean);
+// party rooms also run Cricketle and Footble: the same relay, tagged with the game so codes don't cross
+// "party" is a game night: a list of games played one after another, each in its own room
+const GAMES = { kbc: "Crorepati", cricketle: "Cricketle", footble: "Footble", party: "Game night", imposter: "Imposter" };
+// Imposter rooms: the server picks the word and the imposters, and each phone only gets its own card
+const WORDS = require("../data/imposter-words.js");
+const NIGHT_GAMES = ["maple", "lifle", "dates", "warpath", "kbc", "cricketle", "footble"];
+const cleanList = (l) => (Array.isArray(l) ? l.filter((g) => NIGHT_GAMES.includes(g)).slice(0, 8) : []);
+const gameOf = (g) => (GAMES[g] ? g : "kbc");
+// the host's match settings, passed on to everyone (a few short numbers or words)
+function cleanOpts(o) {
+  const out = {};
+  if (!o || typeof o !== "object") return out;
+  for (const k of Object.keys(o).slice(0, 8)) {
+    const v = o[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[clean(k, 20)] = Math.max(-1e6, Math.min(1e6, v));
+    else if (typeof v === "string") out[clean(k, 20)] = clean(v, 20);
+  }
+  return out;
+}
 const players = (room) =>
   seated(room).map((s) => ({
     id: s.id, name: s.name, role: s.role, online: !!s.ws,
     // party progress: which question, money won so far, and how it ended
     i: s.i || 0, won: s.won || 0, status: s.status || "lobby",
+    scores: room.game === "party" ? s.scores || {} : undefined,
+    voted: room.game === "imposter" && room.imp && !room.imp.revealed ? !!(room.imp.votes && room.imp.votes[s.id]) : undefined,
+    inRound: room.game === "imposter" && room.imp ? room.imp.dealt.includes(s.id) : undefined,
   }));
 function toAll(room, m) {
   for (const s of seated(room)) if (s.ws) send(s.ws, m);
 }
 const boardMsg = (room) => ({ t: "players", players: players(room), phase: room.phase || null, host: room.hostId || null });
+
+// ---------- Imposter ----------
+function impCard(room, seat) {
+  const r = room.imp;
+  if (!r || !r.dealt.includes(seat.id)) return { t: "icard", round: r ? r.round : 0, out: true };
+  const c = WORDS[r.cat];
+  const imp = r.impIds.includes(seat.id);
+  // the crew see the word and its category; the imposter sees only the category (if hints are on)
+  return { t: "icard", round: r.round, imposter: imp, word: imp ? null : r.word, cat: imp && !r.hint ? null : { label: c.label, icon: c.icon }, n: r.impIds.length, revealed: r.revealed ? impReveal(room) : null };
+}
+function impReveal(room) {
+  const r = room.imp;
+  const tally = {};
+  for (const v of Object.values(r.votes)) tally[v] = (tally[v] || 0) + 1;
+  const name = (id) => (seated(room).find((s) => s.id === id) || { name: r.names[id] || "?" }).name;
+  return {
+    round: r.round, word: r.word, cat: { label: WORDS[r.cat].label, icon: WORDS[r.cat].icon },
+    imposters: r.impIds.map((id) => ({ id, name: name(id) })),
+    votes: Object.entries(tally).map(([id, n]) => ({ id: +id, name: name(+id), n })).sort((a, b) => b.n - a.n),
+  };
+}
+function impMaybeReveal(room) {
+  const r = room.imp;
+  if (!r || r.revealed) return;
+  const voters = seated(room).filter((s) => s.ws && r.dealt.includes(s.id));
+  if (voters.length && voters.every((s) => r.votes[s.id] != null)) {
+    r.revealed = true;
+    toAll(room, { t: "ireveal", ...impReveal(room) });
+  }
+}
 
 // ---------- party rounds ----------
 function finishRound(room) {
@@ -74,12 +126,14 @@ function connect(ws) {
   const fail = (msg) => send(ws, { t: "error", msg });
   const welcome = () => {
     send(ws, {
-      t: "joined", code: room.code, kind: room.kind, id: seat.id, role: seat.role, token: seat.token, name: seat.name,
+      t: "joined", code: room.code, kind: room.kind, game: room.game, id: seat.id, role: seat.role, token: seat.token, name: seat.name,
       players: players(room), chat: room.chat, phase: room.phase || null, host: room.hostId || null,
-      round: room.kind === "party" && room.phase === "playing" ? { seed: room.seed, mode: room.mode, round: room.round } : null,
+      round: room.kind === "party" && room.phase === "playing" ? { seed: room.seed, mode: room.mode, round: room.round, opts: room.opts || {} } : null,
       results: room.kind === "party" && room.phase === "results" ? room.results : null,
+      list: room.list || null, stage: room.stage || null,
     });
     if (room.kind === "duo" && room.state && seat.role === "partner") send(ws, { t: "state", s: room.state });
+    if (room.game === "imposter" && room.imp) send(ws, { ...impCard(room, seat), starter: room.imp.starter });
     toAll(room, boardMsg(room));
   };
 
@@ -97,15 +151,24 @@ function connect(ws) {
     }
     if (!m || typeof m.t !== "string") return;
 
+    if (m.t === "probe") {
+      const r = rooms.get(clean(m.code, 4).toUpperCase());
+      return send(ws, { t: "probe", code: r ? r.code : null, game: r ? r.game : null });
+    }
     if (m.t === "create") {
       if (seat) return fail("You're already in a room.");
       const kind = m.kind === "party" ? "party" : "duo";
-      room = { code: newCode(), kind, seats: kind === "party" ? [] : [null, null], state: null, chat: [], emptySince: 0, nextId: 1, phase: kind === "party" ? "lobby" : null, round: 0 };
+      room = { code: newCode(), kind, game: kind === "party" ? gameOf(m.game) : "kbc", seats: kind === "party" ? [] : [null, null], state: null, chat: [], emptySince: 0, nextId: 1, phase: kind === "party" ? "lobby" : null, round: 0 };
       seat = { id: room.nextId++, role: kind === "party" ? "host" : "lead", name: clean(m.name, 20) || "Player 1", token: token(), ws };
       if (kind === "party") {
         room.seats.push(seat);
         room.hostId = seat.id;
       } else room.seats[0] = seat;
+      if (room.game === "party") {
+        room.list = cleanList(m.list);
+        if (!room.list.length) return fail("Pick at least one game.");
+        room.stage = { i: -1, code: null };
+      }
       rooms.set(room.code, room);
       return welcome();
     }
@@ -113,6 +176,7 @@ function connect(ws) {
       if (seat) return fail("You're already in a room.");
       const r = rooms.get(clean(m.code, 4).toUpperCase());
       if (!r) return fail("No room with that code. Check it and try again.");
+      if (m.t === "join" && gameOf(m.game) !== r.game) return fail(`That code is for a ${GAMES[r.game]} room. Open ${GAMES[r.game]} to join it.`);
       if (m.t === "rejoin") {
         const s = seated(r).find((x) => x.token === m.token);
         if (!s) return fail("That seat has gone. Join again with the code.");
@@ -152,6 +216,65 @@ function connect(ws) {
         return;
       }
 
+      // ---- Imposter ----
+      case "istart": {
+        if (room.game !== "imposter" || seat.id !== room.hostId) return;
+        if (room.imp && !room.imp.revealed) return fail("Finish this round first: vote or reveal.");
+        const here = seated(room).filter((s) => s.ws);
+        if (here.length < 3) return fail("Imposter needs at least 3 players.");
+        const cats = (Array.isArray(m.cats) ? m.cats : []).filter((k) => WORDS[k]);
+        const cat = (cats.length ? cats : Object.keys(WORDS))[randInt(cats.length || Object.keys(WORDS).length)];
+        room.usedWords = room.usedWords || new Set();
+        let pool = WORDS[cat].words.filter((w) => !room.usedWords.has(w));
+        if (!pool.length) pool = WORDS[cat].words;
+        const word = pool[randInt(pool.length)];
+        room.usedWords.add(word);
+        const n = Math.max(1, Math.min(num(m.imposters, 1, 3), Math.floor((here.length - 1) / 2)));
+        const ids = here.map((s) => s.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = randInt(i + 1);
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        const names = {};
+        for (const s of here) names[s.id] = s.name;
+        room.imp = { round: (room.imp ? room.imp.round : 0) + 1, cat, word, hint: m.hint !== false, impIds: ids.slice(0, n), dealt: here.map((s) => s.id), votes: {}, revealed: false, names, starter: here[randInt(here.length)].name };
+        room.phase = "playing";
+        for (const s of here) send(s.ws, { ...impCard(room, s), starter: room.imp.starter });
+        return toAll(room, boardMsg(room));
+      }
+      case "ivote": {
+        const r = room.imp;
+        if (room.game !== "imposter" || !r || r.revealed || !r.dealt.includes(seat.id)) return;
+        if (!r.dealt.includes(m.id) || m.id === seat.id) return;
+        r.votes[seat.id] = m.id;
+        toAll(room, boardMsg(room));
+        return impMaybeReveal(room);
+      }
+      case "ireveal": {
+        const r = room.imp;
+        if (room.game !== "imposter" || !r || r.revealed || seat.id !== room.hostId) return;
+        r.revealed = true;
+        return toAll(room, { t: "ireveal", ...impReveal(room) });
+      }
+
+      // ---- game night ----
+      case "stage": {
+        // the host moves everyone to game i, then shares that game's room code once it's made
+        if (room.game !== "party" || seat.id !== room.hostId) return;
+        const i = num(m.i, -1, room.list.length);
+        if (i !== room.stage.i) room.stage = { i, code: null };
+        else if (typeof m.code === "string" && /^[A-Z]{4}$/.test(m.code)) room.stage.code = m.code;
+        else return;
+        return toAll(room, { t: "stage", stage: room.stage });
+      }
+      case "score": {
+        if (room.game !== "party") return;
+        const i = num(m.i, 0, 7);
+        seat.scores = seat.scores || {};
+        seat.scores[i] = { v: num(m.value, -1e9, 1e9), l: clean(m.label, 30) };
+        return toAll(room, boardMsg(room));
+      }
+
       // ---- party ----
       case "start": {
         if (room.kind !== "party" || seat.id !== room.hostId || room.phase === "playing") return;
@@ -161,13 +284,14 @@ function connect(ws) {
         room.round++;
         room.mode = m.mode === "tough" ? "tough" : "normal";
         room.seed = token();
+        room.opts = cleanOpts(m.opts);
         room.startedAt = Date.now();
         room.results = null;
         for (const s of seated(room)) {
           s.inRound = !!s.ws;
           Object.assign(s, { status: s.ws ? "playing" : "watching", i: 0, won: 0, right: 0, how: null, ms: 0, state: null, watch: null });
         }
-        toAll(room, { t: "start", seed: room.seed, mode: room.mode, round: room.round });
+        toAll(room, { t: "start", seed: room.seed, mode: room.mode, round: room.round, opts: room.opts });
         return toAll(room, boardMsg(room));
       }
       case "pstate": {
@@ -176,7 +300,7 @@ function connect(ws) {
         const txt = JSON.stringify(m.s);
         if (txt.length > MAX_STATE) return;
         seat.state = m.s;
-        const i = num(m.s.i, 0, 16), won = num(m.s.won, 0, 7e7);
+        const i = num(m.s.i, 0, 999), won = num(m.s.won, 0, 1e9);
         const moved = i !== seat.i || won !== seat.won;
         if (seat.status === "playing") Object.assign(seat, { i, won });
         for (const s of seated(room)) if (s.ws && s.watch === seat.id) send(s.ws, { t: "pstate", from: seat.id, s: m.s });
@@ -186,7 +310,7 @@ function connect(ws) {
       case "done": {
         if (room.kind !== "party" || room.phase !== "playing" || !seat.inRound || seat.status !== "playing") return;
         const how = ["wrong", "timeup", "quit", "top"].includes(m.how) ? m.how : "wrong";
-        Object.assign(seat, { status: how === "top" ? "top" : "out", how, won: num(m.won, 0, 7e7), right: num(m.right, 0, 17), ms: Date.now() - room.startedAt });
+        Object.assign(seat, { status: how === "top" ? "top" : "out", how, won: num(m.won, 0, 1e9), right: num(m.right, 0, 999), ms: Date.now() - room.startedAt });
         toAll(room, boardMsg(room));
         return finishRound(room);
       }
@@ -224,6 +348,7 @@ function connect(ws) {
           }
           toAll(room, boardMsg(room));
           finishRound(room);
+          if (room.game === "imposter") impMaybeReveal(room);
         } else {
           room.seats[room.seats.indexOf(seat)] = null;
           toAll(room, boardMsg(room));

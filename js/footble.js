@@ -202,6 +202,9 @@
     levelLabel: "How famous",
     peopleLevels: [["1", "Famous"], ["2", "Well known"], ["3", "Deep cuts"], ["all", "All, mixed"]],
     nextLabel: "Next chance →",
+    setWord: "match",
+    roomUnit: "pts",
+    setWords: "matches",
     loading: "Setting up the next chance…",
     time: 20,
     cats: [

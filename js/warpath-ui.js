@@ -1243,6 +1243,7 @@
     infinite: false,
     lap: 0,
     daily: null,
+    surprise: null, // Surprise me: one moment, then back to Avdle ({ n, onNext, onStop })
   };
   const totalScore = () => G.results.reduce((s, r) => s + (r ? r.points : 0), 0);
   // the march: each moment is an equal stretch of road, and you cover your share of its points
@@ -1339,7 +1340,7 @@
     show(value);
     return g;
   }
-  function segPicker(title, opts, value, editable, onChange) {
+  function segPicker(title, opts, value, editable, onChange, custom) {
     const g = el("div", "wp-field");
     g.append(el("div", "wp-label", title));
     const row = el("div", "wp-seg");
@@ -1350,6 +1351,26 @@
       b.setAttribute("aria-pressed", String(v === value));
       b.addEventListener("click", () => v !== value && onChange(v));
       row.append(b);
+    }
+    // any number of questions: type it in (applies when you leave the box or press Enter)
+    if (custom && editable) {
+      const own = !opts.some(([v]) => v === value);
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.min = "1";
+      inp.max = "100";
+      inp.inputMode = "numeric";
+      inp.placeholder = "Custom";
+      inp.className = "wp-chip wp-custom" + (own ? " on" : "");
+      inp.setAttribute("aria-label", title + ": custom number");
+      if (own) inp.value = String(value);
+      const apply = () => {
+        const v = Math.max(1, Math.min(100, Math.round(+inp.value || 0)));
+        if (inp.value !== "" && v && v !== value) onChange(v);
+      };
+      inp.addEventListener("change", apply);
+      inp.addEventListener("keydown", (e) => e.key === "Enter" && apply());
+      row.append(inp);
     }
     g.append(row);
     return g;
@@ -1412,6 +1433,7 @@
     G.monument = 0;
   }
   function showIntro() {
+    G.surprise = null;
     G.mode = null;
     G.infinite = false;
     G.daily = null;
@@ -1427,7 +1449,7 @@
     h.append(el("p", "wp-lede", `Each moment in history puts one of ${emp.king}'s real enemies, or a wild beast, in your way. Name the year: the closer you get, the harder you strike and the further you march. Hit the exact year, or come close on a hard one, to raise the ${emp.monumentName}.`));
     h.append(empirePicker(G.empire, true, (k) => (store.set("empire", k), setEmpire(k), showIntro())));
     h.append(levelPicker(G.level, true, (v) => (store.set("level", (G.level = v)), showIntro())));
-    h.append(segPicker("Questions", SOLO_ROUND_OPTS, G.rounds, true, (v) => (store.set("rounds", (G.rounds = v)), showIntro())));
+    h.append(segPicker("Questions", SOLO_ROUND_OPTS, G.rounds, true, (v) => (store.set("rounds", (G.rounds = v)), showIntro()), true));
     const acts = el("div", "wp-actions");
     acts.append(btn("March solo ▶", "primary", startSolo), btn("War room with friends", "", () => showRoomJoin()));
     h.append(acts);
@@ -1478,6 +1500,7 @@
   const marchLength = () => (G.infinite ? Infinity : G.events.length);
   // Today's Avdle, part 3: three dates, the same for everyone today (empire rotates by day)
   function startDailyMarch(d) {
+    G.surprise = null;
     G.daily = d;
     G.mode = "solo";
     G.infinite = false;
@@ -1500,7 +1523,31 @@
     document.body.classList.remove("wp-open");
     if (d && d.onDone) d.onDone();
   }
+  // Surprise me: one moment on a random empire's road, then the next surprise
+  function startSurprise(s) {
+    G.surprise = s;
+    G.daily = null;
+    G.mode = "solo";
+    G.infinite = false;
+    G.lap = 0;
+    setEmpire(W.EMPIRES[Math.floor(Math.random() * W.EMPIRES.length)]);
+    G.events = [];
+    G.events = drawMore(1);
+    G.idx = 0;
+    resetMarch();
+    showQuestion(G.events[0], 0, 1);
+  }
+  function endSurprise(go) {
+    const s = G.surprise;
+    G.surprise = null;
+    G.mode = null;
+    stopClock();
+    root.hidden = true;
+    document.body.classList.remove("wp-open");
+    if (s) (go === "next" ? s.onNext : s.onStop)();
+  }
   function startSolo() {
+    G.surprise = null;
     G.mode = "solo";
     G.daily = null;
     G.infinite = G.rounds === 0;
@@ -1673,7 +1720,7 @@
     kick();
   }
   const stopClock = () => clearInterval(G.clock);
-  const momentLabel = (i, n) => (G.daily ? `Today's Avdle #${G.daily.number} · date ${i + 1} of ${n}` : n === Infinity ? `∞ Moment ${i + 1}${G.lap ? ` · lap ${G.lap + 1}` : ""}` : `Moment ${i + 1} of ${n}`);
+  const momentLabel = (i, n) => (G.surprise ? `🎲 Surprise · question ${G.surprise.n}` : G.daily ? `Today's Avdle #${G.daily.number} · date ${i + 1} of ${n}` : n === Infinity ? `∞ Moment ${i + 1}${G.lap ? ` · lap ${G.lap + 1}` : ""}` : `Moment ${i + 1} of ${n}`);
 
   function submit(year) {
     stopClock();
@@ -1797,6 +1844,15 @@
     if (res.all && res.all.length > 1) card.insertBefore(roundTable(res), card.querySelector(".wp-years"));
     const acts = el("div", "wp-actions");
     const lastQ = i + 1 >= n;
+    if (G.surprise && G.mode === "solo") {
+      const acts2 = el("div", "wp-actions");
+      const nx = btn("Next surprise 🎲", "primary", () => endSurprise("next"));
+      acts2.append(btn("Back home", "ghost", () => endSurprise("stop")), nx);
+      card.append(acts2);
+      showPanel(card);
+      setTimeout(() => nx.focus(), 30);
+      return;
+    }
     const next = btn(lastQ ? (G.daily ? "See today's results ▶" : "See the march ▶") : "Next moment ▶", "primary", () => {
       if (G.mode === "solo") {
         if (lastQ) return G.daily ? finishDaily() : showEnd();
@@ -1836,6 +1892,7 @@
     const best = store.get("best", null);
     const isBest = !G.infinite && (!best || best.score == null || score > best.score);
     if (isBest) store.set("best", { score, level: G.level, rounds: n });
+    if (window.Profile && n && G.mode === "solo" && !G.daily) window.Profile.record("warpath", score, `${fmt(score)} pts`);
     const emp = EMP[G.empire];
     const card = el("div", "wp-card");
     card.append(el("p", "wp-eyebrow", `${emp.name} · ${W.LEVEL_NAMES[G.level]} · ${n} moments${isBest ? " · new best!" : ""}`));
@@ -1945,6 +2002,8 @@
   }
   function mpHandle(m) {
     if (m.t === "joined") {
+      const ph = window.PartyHook;
+      if (ph && ph.g === "warpath" && ph.onCode) ph.onCode(m.code);
       MP.me = m.id;
       MP.creds = { code: m.code, id: m.id, token: m.token };
       store.set("creds", MP.creds);
@@ -2032,7 +2091,7 @@
     }
     return ul;
   }
-  function showRoomJoin(code, msg) {
+  function showRoomJoin(code, msg, auto) {
     G.mode = null;
     G.infinite = false;
     G.busy = false;
@@ -2051,7 +2110,7 @@
     const name = el("input", "wp-input");
     name.maxLength = 20;
     name.placeholder = "Warrior";
-    name.value = store.get("name", "");
+    name.value = (window.Profile && window.Profile.name()) || store.get("name", "");
     nameField.append(name);
     card.append(nameField);
     const settings = { rounds: G.rounds || 7, level: G.level, timer: store.get("timer", 0), empire: G.empire };
@@ -2068,16 +2127,16 @@
     const getName = () => {
       const n = name.value.trim().slice(0, 20) || "Warrior";
       store.set("name", n);
+      if (window.Profile && name.value.trim()) window.Profile.setName(n);
       return n;
     };
     const acts = el("div", "wp-actions");
-    acts.append(
-      btn("Create a war room", "primary", () => {
-        status("Creating room…");
-        const n = getName();
-        mpConnect(() => mpSend({ t: "create", name: n, settings, empire: settings.empire }));
-      })
-    );
+    const doCreate = () => {
+      status("Creating room…");
+      const n = getName();
+      mpConnect(() => mpSend({ t: "create", name: n, settings, empire: settings.empire }));
+    };
+    acts.append(btn("Create a war room", "primary", doCreate));
     card.append(acts);
     const join = el("div", "wp-join");
     const codeIn = el("input", "wp-input wp-code");
@@ -2099,6 +2158,9 @@
     st.id = "wpStatus";
     card.append(st, btn("← Back", "ghost", showIntro));
     showPanel(card);
+    // straight from Avdle's lobby: create or join without a second tap
+    if (auto === "create") return doCreate();
+    if (auto === "join" && code) return doJoin();
     (code && name.value ? codeIn : name).focus();
   }
   function showRoomLobby() {
@@ -2166,6 +2228,8 @@
     setTop(`Room ${r.code} · final`, mine ? mine.score : 0);
     const card = el("div", "wp-card");
     const ranked = [...r.players].sort((a, b) => b.score - a.score);
+    const ph = window.PartyHook;
+    if (ph && ph.g === "warpath" && ph.onDone && mine) ph.onDone({ value: mine.score, label: `${fmt(mine.score)} pts` });
     card.append(el("p", "wp-eyebrow", `Final standings · ${EMP[G.empire].name}`), el("h2", "wp-title small", ranked[0] ? `${ranked[0].name} wins the war!` : "Game over"));
     const ol = el("ol", "wp-standings");
     for (const p of ranked) {
@@ -2226,8 +2290,16 @@
     root.hidden = false;
     document.body.classList.add("wp-open");
     requestAnimationFrame(() => {
-      if (opts.daily) startDailyMarch(opts.daily);
-      else if (opts.room) showRoomJoin();
+      if (opts.surprise) startSurprise(opts.surprise);
+      else if (opts.daily) startDailyMarch(opts.daily);
+      else if (opts.room) {
+        // settings chosen in Avdle's lobby
+        const s = opts.settings || {};
+        if (s.rounds) store.set("rounds", (G.rounds = s.rounds));
+        if (s.level) store.set("level", (G.level = s.level));
+        if (s.timer != null) store.set("timer", s.timer);
+        showRoomJoin(opts.code || "", "", opts.auto);
+      }
       else if (opts.infinite) {
         G.rounds = 0;
         store.set("rounds", 0);
@@ -2237,7 +2309,7 @@
           showRoomJoin(opts.code, "Reconnecting…");
           mpConnect(() => mpSend({ t: "rejoin", ...MP.creds }));
         } else showRoomJoin(opts.code);
-      } else if (!opts.room && !opts.infinite && !opts.daily) showIntro();
+      } else if (!opts.room && !opts.infinite && !opts.daily && !opts.surprise) showIntro();
       resize();
       kick();
     });
@@ -2274,6 +2346,7 @@
     });
   }
   async function close() {
+    if (G.surprise) return endSurprise("stop");
     const played = G.results.filter(Boolean).length;
     const midSolo = !G.daily && G.mode === "solo" && (G.infinite ? played > 0 && !panel.querySelector(".wp-list") : played < G.events.length);
     if (midSolo && !(await ask("Leave this march?", "Your progress in this game will be lost.", "Leave", "Keep marching"))) return;
@@ -2397,7 +2470,15 @@
     makeWarrior(EMP[G.empire].warrior);
   }
 
-  window.WarpathUI = { open, close, backdropShow, backdropFight, backdropHide };
+  // game night: leave without asking
+  function exit() {
+    stopClock();
+    if (MP.creds) mpLeave();
+    G.mode = null;
+    root.hidden = true;
+    document.body.classList.remove("wp-open");
+  }
+  window.WarpathUI = { open, close, exit, backdropShow, backdropFight, backdropHide };
   const qs = new URLSearchParams(location.search);
   if (qs.get("war")) open({ code: qs.get("war") });
   else if (qs.has("warpath")) open();
