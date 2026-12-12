@@ -6,7 +6,7 @@
 //     every finished line crosses off a letter of B-I-N-G-O, and the first to five lines wins
 // In a classic game you mark the numbers yourself (or switch on auto-mark) and press BINGO! when a line is
 // done; the server checks it. The winner's name goes up on every screen.
-// Rooms are made from Play with friends; on your own you can practise against the automatic caller.
+// Bingo is played in rooms, made from Play with friends.
 (() => {
   "use strict";
   const root = document.getElementById("bingo");
@@ -120,14 +120,14 @@
   };
 
   // =====================================================================
-  // The game on screen. V is what's shown, from the server (online) or from this browser (practice):
+  // The game on screen. V is what's shown, from the room server:
   //   { mode, caller, speed, called, master, turn, turnEnds, winners, over, players, round }, card, marks
   // =====================================================================
   let V = null, card = null, marks = new Set(), lastSeen = 0;
   let auto = store.get("auto", false);
   let tick = 0;
   const isMaster = () => V && V.caller === "master" && N.code && V.master === N.me;
-  const myTurn = () => V && V.caller === "turns" && !V.over && V.turn != null && V.turn === (N.code ? N.me : "me");
+  const myTurn = () => V && V.caller === "turns" && !V.over && V.turn != null && V.turn === N.me;
   const BALL_COL = { B: "#2f6fd8", I: "#e0403a", N: "#8a8f99", G: "#2fa055", O: "#f0a020" };
   function ball(n, cls) {
     const b = el("span", "bg-ball " + (cls || ""));
@@ -155,7 +155,7 @@
     }
     lastSeen = V.called.length;
     if (auto && card && V.mode === "classic") for (const n of card) if (called.has(n)) marks.add(n);
-    meta(N.code ? `Room ${N.code}` : "Practice");
+    meta(`Room ${N.code}`);
 
     const wrap = el("div", "bg-play" + (isMaster() ? " master" : ""));
 
@@ -248,11 +248,11 @@
     }
 
     // who's playing
-    if (V.players.length > 1 || N.code) {
+    {
       const ul = el("ul", "bg-players");
       for (const p of V.players) {
         const li = el("li", (p.id === V.turn ? "turn " : "") + (p.online === false ? "off" : ""));
-        li.append(el("span", null, `${p.name}${p.id === (N.code ? N.me : "me") ? " (you)" : ""}`));
+        li.append(el("span", null, `${p.name}${p.id === N.me ? " (you)" : ""}`));
         if (V.mode === "turns") li.append(el("em", null, "BINGO".slice(0, p.lines || 0) || "·"));
         ul.append(li);
       }
@@ -289,11 +289,8 @@
     if (!V || V.over || n === 0) return;
     if (V.mode === "turns") {
       if (!myTurn() || V.called.includes(n)) return;
-      if (N.code) {
-        c.classList.add("on");
-        return send({ t: "bcall", n });
-      }
-      return;
+      c.classList.add("on");
+      return send({ t: "bcall", n });
     }
     // classic: mark a called number (or unmark it)
     if (!V.called.includes(n)) {
@@ -312,14 +309,7 @@
   }
   function doClaim() {
     if (!V || V.over) return;
-    if (N.code) return send({ t: "bclaim" });
-    // practice: check it here
-    if (BR.hasBingo(card, V.called, "classic")) {
-      clearTimeout(P.timer);
-      V.over = true;
-      V.winners = [{ id: "me", name: myName() || "You" }];
-      render();
-    } else notYet();
+    send({ t: "bclaim" });
   }
   function notYet() {
     const c = stage.querySelector(".claim");
@@ -336,13 +326,13 @@
   let shownWin = "";
   function showWin() {
     const key = `${V.round}:${V.winners.map((w) => w.id).join(",")}`;
-    const me = N.code ? N.me : "me";
+    const me = N.me;
     const iWon = V.winners.some((w) => w.id === me);
     if (shownWin !== key) {
       shownWin = key;
       say(iWon ? "Bingo! You win!" : `Bingo! ${V.winners.map((w) => w.name).join(" and ")} wins!`);
       const ph = window.PartyHook;
-      if (N.code && ph && ph.g === "bingo" && ph.onDone) ph.onDone({ value: iWon ? 1 : 0, label: iWon ? "Bingo!" : "–" });
+      if (ph && ph.g === "bingo" && ph.onDone) ph.onDone({ value: iWon ? 1 : 0, label: iWon ? "Bingo!" : "–" });
     }
     winEl.replaceChildren();
     const box = el("div", "bg-win-box");
@@ -365,10 +355,8 @@
     box.append(word, el("h2", "bg-win-name", iWon && names.length === 1 ? "You win!" : `${names.join(" & ")} ${names.length > 1 ? "share it!" : "wins!"}`));
     box.append(el("p", "bg-win-sub", `after ${V.called.length} ${V.mode === "turns" ? "numbers" : "balls"}`));
     const row = el("div", "bg-row");
-    if (N.code) {
-      if (N.me === N.host) row.append(button("Back to the room", "", () => send({ t: "blobby" })), button("Play again", "primary", () => startOnline()));
-      else row.append(el("p", "bg-wait", "The host can start another game."));
-    } else row.append(button("Back", "", showStart), button("Play again", "primary", practice));
+    if (N.me === N.host) row.append(button("Back to the room", "", () => send({ t: "blobby" })), button("Play again", "primary", () => startOnline()));
+    else row.append(el("p", "bg-wait", "The host can start another game."));
     row.append(button("See the card", "ghost", () => (winEl.hidden = true)));
     box.append(row);
     winEl.append(conf, box);
@@ -376,10 +364,9 @@
   }
 
   // =====================================================================
-  // Start screen and practice
+  // Start screen: Bingo is a game for friends, in a room
   // =====================================================================
   function showStart() {
-    clearTimeout(P.timer);
     clearInterval(tick);
     V = card = null;
     winEl.hidden = true;
@@ -393,7 +380,6 @@
     }
     V = null;
     hero.append(balls, el("h2", "bg-h", "Bingo"), el("p", "bg-p", "Everyone gets a different card. Mark the numbers as they're called; finish a line first and shout Bingo!"));
-    const modes = el("div", "bg-modes");
     const f = el("button", "bg-mode primary");
     f.type = "button";
     f.append(el("i", null, "🌐"), el("b", null, "Play with friends"), el("small", null, canOnline ? "A room with an automatic caller, a Bingo master, or turns" : "Needs the Avdle server"));
@@ -402,33 +388,10 @@
       close(true);
       if (window.openFriends) window.openFriends("bingo");
     });
-    const s = el("button", "bg-mode");
-    s.type = "button";
-    s.append(el("i", null, "🎱"), el("b", null, "Practice on your own"), el("small", null, "A ball every 4 seconds. How fast can you get a line?"));
-    s.addEventListener("click", practice);
-    modes.append(f, s);
+    const modes = el("div", "bg-modes");
+    modes.append(f, button("How to play", "ghost", help));
     c.append(hero, modes);
     setStage(c);
-  }
-  const P = { timer: 0 };
-  function practice() {
-    clearTimeout(P.timer);
-    winEl.hidden = true;
-    shownWin = "";
-    card = BR.makeCard("classic");
-    marks = new Set();
-    lastSeen = 0;
-    V = { mode: "classic", caller: "auto", speed: 4, called: [], master: null, turn: null, winners: [], over: false, players: [{ id: "me", name: myName() || "You" }], round: Date.now() };
-    render();
-    const next = () => {
-      if (!V || V.over || N.code) return;
-      const n = BR.draw(V.called, "classic");
-      if (n == null) return;
-      V.called.push(n);
-      render();
-      P.timer = setTimeout(next, V.speed * 1000);
-    };
-    P.timer = setTimeout(next, 1500);
   }
 
   // =====================================================================
@@ -567,7 +530,6 @@
   }
   function openRoom(code, opts) {
     if (N.code) leaveRoom();
-    clearTimeout(P.timer);
     V = card = null;
     N.opts = opts || null;
     root.hidden = false;
@@ -580,7 +542,6 @@
     connect(() => send(code ? { t: "join", code, game: "bingo", name } : { t: "create", kind: "party", game: "bingo", name }));
   }
   function close() {
-    clearTimeout(P.timer);
     clearInterval(tick);
     if (N.code) leaveRoom();
     if (window.speechSynthesis) speechSynthesis.cancel();

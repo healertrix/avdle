@@ -192,7 +192,7 @@ body.sq-open { overflow: hidden; }
 @media (max-width: 560px) {
   .sq-top { gap: 7px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); }
   .sq-brand b { display: none; }
-  .sq-x span { display: none; }
+  .sq-x span { display: inline; }
   .sq-meta { font-size: 12px; }
   .sq-score { font-size: 16px; }
   .sq-panel { padding: 0; max-height: 72%; }

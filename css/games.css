@@ -412,3 +412,9 @@ body.bg-open { overflow: hidden; }
 .bg-conf i { position: absolute; top: -20px; left: calc(var(--x) * 100%); width: 10px; height: 14px; border-radius: 2px; background: hsl(var(--h) 85% 60%); animation: fun-fall 3.2s linear infinite; animation-delay: calc(var(--d) * -1); }
 @media (max-width: 420px) { .bg-win-word b { width: 42px; height: 42px; font-size: 21px; } .bg-ball.big { width: 92px; height: 92px; } .bg-ball.big b { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { .bg-art i, .bg-ball, .bg-win-word b, .bg-conf i, .bg-btn.claim.ready { animation: none !important; } }
+/* Imposter: your own talking time */
+.im-own-time { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 10px; border-radius: 12px; border: 1px dashed var(--paper-edge); }
+.im-own-time.on { border-style: solid; border-color: var(--ink); }
+.im-own-time small { margin-right: auto; color: var(--muted); font-size: 13px; }
+.im-own-time.on small { color: var(--ink); font-weight: 650; }
+.im-num { width: 64px; text-align: center; padding: 7px 6px; }

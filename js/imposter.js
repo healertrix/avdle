@@ -123,7 +123,7 @@
     lab.append(`Categories · ${set.cats.length} of ${Object.keys(WORDS).length}`, all);
     f2.append(lab, chips);
     const f3 = el("div", "im-field");
-    f3.append(el("p", "im-label", "Hint for the imposter"), seg([[true, "Hint word", "e.g. Biryani → Rice"], [false, "No hint", "Harder for the imposter"]], set.hint, (v) => onChange({ ...set, hint: v })));
+    f3.append(el("p", "im-label", "Hint for the imposter"), seg([[true, "Hint word", "e.g. Cricket → Wicket"], [false, "No hint", "Harder for the imposter"]], set.hint, (v) => onChange({ ...set, hint: v })));
     box.append(f1, f2, f3);
     return box;
   }
@@ -196,7 +196,38 @@
       add.disabled = names.length >= 15;
       card.append(list, add, settingsUI(set, names.length, (s) => ((set = s), draw())));
       const tf = el("div", "im-field");
+      const PRESETS = [0, 60, 120, 180, 300];
       tf.append(el("p", "im-label", "Talking time"), seg([[0, "No clock"], [60, "1 min"], [120, "2 min"], [180, "3 min"], [300, "5 min"]], set.time, (v) => ((set = { ...set, time: v }), draw())));
+      // or any time you like, in minutes and seconds
+      const own = el("div", "im-own-time");
+      const mm = el("input", "im-input im-num");
+      const ss = el("input", "im-input im-num");
+      for (const [inp, max, label] of [[mm, 60, "Minutes"], [ss, 59, "Seconds"]]) {
+        inp.type = "number";
+        inp.min = 0;
+        inp.max = max;
+        inp.inputMode = "numeric";
+        inp.setAttribute("aria-label", label);
+      }
+      const custom = !PRESETS.includes(set.time);
+      mm.value = custom ? Math.floor(set.time / 60) : "";
+      ss.value = custom ? set.time % 60 : "";
+      mm.placeholder = "min";
+      ss.placeholder = "sec";
+      const apply = () => {
+        const t = Math.max(0, Math.min(3600, Math.round(+mm.value || 0) * 60 + Math.max(0, Math.min(59, Math.round(+ss.value || 0)))));
+        if (!t) return;
+        set = { ...set, time: t };
+        tf.querySelectorAll(".im-seg button").forEach((b) => b.classList.remove("on"));
+        own.classList.add("on");
+        hint.textContent = `Custom: ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+      };
+      mm.addEventListener("change", apply);
+      ss.addEventListener("change", apply);
+      const hint = el("small", null, custom ? `Custom: ${Math.floor(set.time / 60)}:${String(set.time % 60).padStart(2, "0")}` : "Or your own time");
+      own.classList.toggle("on", custom);
+      own.append(hint, mm, el("span", null, ":"), ss);
+      tf.append(own);
       card.append(
         tf,
         row(

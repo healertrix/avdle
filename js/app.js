@@ -822,6 +822,7 @@
     $("#dropBtn").hidden = false;
     document.querySelector("#dock .skip-btn")?.remove();
     $("#exitBtn").hidden = false; // every screen but home has a way out
+    document.body.classList.add("in-game"); // a quieter top bar while you play
     if (!S.keepDots) dotWorld(false); // leaving a Dates question: the dots fly away and the normal map comes back
   }
   // The dot-matrix world behind Dates questions (drawn by Warpath).
@@ -1343,6 +1344,7 @@
     }
     $("#home").hidden = false;
     $("#exitBtn").hidden = true;
+    document.body.classList.remove("in-game");
     $("#home").scrollTop = 0;
   }
 
@@ -2388,11 +2390,11 @@
     else showHintText(P.hint(S.people[S.idx]));
   }
 
-  // Multiple choice: four names, one of them right. Costs the same as the hint (half points).
+  // Multiple choice: four names, one of them right. Worth a quarter of the points (a hint is half).
   function showOptions() {
     if (S.phase !== "guess" || S.mode === "multi") return;
     const p = S.people[S.idx];
-    S.hint = true;
+    S.hint = "options";
     $("#optsBtn").disabled = true;
     $("#hintBtn").disabled = true;
     const box = $("#guessOpts");
@@ -2487,7 +2489,7 @@
     const info = el("div", "person-info");
     const top = el("div", "person-top");
     const chip = pick
-      ? el("span", pick.correct ? `chip t${pick.tier}` : "chip", pick.correct ? `${P.TIERS[pick.tier].label} +${fmt(pick.points)}${pick.hint ? " (hint)" : ""}` : pick.guess ? "Not quite · +0" : "Passed · +0")
+      ? el("span", pick.correct ? `chip t${pick.tier}` : "chip", pick.correct ? `${P.TIERS[pick.tier].label} +${fmt(pick.points)}${pick.hint === "options" ? " (4 names)" : pick.hint ? " (hint)" : ""}` : pick.guess ? "Not quite · +0" : "Passed · +0")
       : el("span", `chip t${P.tierOf(p)}`, `${P.TIERS[P.tierOf(p)].label} · ${fmt(P.TIERS[P.tierOf(p)].points)} pts`);
     top.append(chip);
     info.append(top, el("h3", "person-name", p.name));
@@ -3370,7 +3372,7 @@
       steps: [
         ["people", "Two markers", "★ is where a famous person was born, ✝ where they died, with the dates."],
         ["type", "Type their name", "The surname is enough and small typos are fine. A famous shared surname needs the first name too."],
-        ["hint", "A hint halves the points", "Less famous people score more, from 100 up to 1,000."],
+        ["hint", "A hint halves the points", "4 names to pick from leaves a quarter. Less famous people score more, from 100 up to 1,000."],
       ],
     },
     daily: {

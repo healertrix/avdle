@@ -574,3 +574,18 @@ dialog:has(.app-dlg), dialog:has(.choose-dlg) { width: min(480px, calc(100% - 24
 @keyframes fun-toss-y { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-120px) rotate(400deg); } }
 @media (max-width: 560px) { .fun-pal { width: 46px; height: 58px; } .fun-pal.p2 { height: 68px; } .fun-pal.p4 { height: 52px; } .fun-pal .face { top: 14px; width: 26px; } .fun-pal .arm { top: 26px; } .fun-row { height: 90px; } .fun-ball, .fun-card { display: none; } .fun-die { bottom: 90px; } }
 @media (prefers-reduced-motion: reduce) { .fun-bg *, .fun-bg *::before { animation: none !important; } .fun-conf { display: none; } }
+
+/* ---------- while a game is on: a quiet top bar with a clear way out ---------- */
+/* theme, Get the app and the profile stay on the home screen (and in the ☰ menu) */
+body.in-game #themeBtn, body.in-game #getAppBtn, body.in-game #profileBtn { display: none; }
+body.in-game .brand span { display: none; }
+.exit-btn { border-color: color-mix(in srgb, #e0403a 45%, var(--paper-edge)); color: #e0403a; }
+.exit-btn:hover { background: color-mix(in srgb, #e0403a 10%, var(--paper)); }
+.exit-btn span { display: inline; }
+@media (max-width: 480px) {
+  body.in-game .topbar { gap: 4px; }
+  body.in-game #helpBtn { width: 34px; height: 34px; font-size: 16px; }
+  .exit-btn { height: 36px; padding: 0 12px 0 9px; font-size: 13.5px; }
+}
+/* the game screens' own Exit keeps its word on phones too */
+@media (max-width: 480px) { .bg-x span { display: inline; } }

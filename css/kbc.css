@@ -377,7 +377,7 @@ body.kbc-open { overflow: hidden; }
   .kbc-brand i { font-size: 13px; }
   .kbc-tag { display: none; }
   .kbc-x { padding: 6px 9px; font-size: 12px; }
-  .kbc-x span { display: none; }
+  #kbcExit span { display: inline; }
   .kbc-body { padding: 8px 10px 10px; }
   .kbc-opts, .kbc-fff-tiles { grid-template-columns: 1fr; gap: 8px; }
   .kbc-opts::before, .kbc-opts::after { display: none; }

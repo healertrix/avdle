@@ -25,7 +25,7 @@ Then open http://localhost:8787. Single-player modes also work by opening `index
 
 ## Who lived here?
 
-Two markers show where a famous person was born (★) and died (✝), with the dates. Type the name. The full name, a known alias ("MK Gandhi") or the surname alone ("Stalin") counts, and small typos are forgiven. A surname shared by someone more famous needs the first name too ("Gandhi" means Mahatma; Indira needs "Indira"). A hint ("what they did") halves the points, and so does asking for 4 names to choose from (people of the same sex, a similar era and similar fame). Then the answer card shows their photo, both places and dates, their age, and a short Wikipedia summary of why they're remembered.
+Two markers show where a famous person was born (★) and died (✝), with the dates. Type the name. The full name, a known alias ("MK Gandhi") or the surname alone ("Stalin") counts, and small typos are forgiven. A surname shared by someone more famous needs the first name too ("Gandhi" means Mahatma; Indira needs "Indira"). A hint ("what they did") halves the points; asking for 4 names to choose from leaves a quarter of them (people of the same sex, a similar era and similar fame). Then the answer card shows their photo, both places and dates, their age, and a short Wikipedia summary of why they're remembered.
 
 Each game has five people and gets harder as it goes: two household names, then famous, well known, and a deep cut. Points follow the same tiers (100 to 1000), ranked by fame.
 
@@ -37,7 +37,7 @@ Every room starts the same way, whatever you pick: tick one or more quiz games (
 
 - **Imposter**: the server picks the word and the imposters (Auto is one, two from 6 players, three from 10). The imposter gets a hint word close to the secret (`data/imposter-hints.js`, one for each of the 1,235 words), never the category.
 - **Ludo** (up to 4 phones): the server rolls the die and holds the board (`js/ludo-rules.js`, shared with the one-device game). The computer can play the empty colours, and plays for anyone who drops out or goes quiet for 30 seconds.
-- **Bingo** (`js/bingo.js`, rules in `js/bingo-rules.js`): every card is different. An automatic caller (a ball every 3, 5 or 8 seconds), the host as Bingo master (calls, doesn't play), or **take turns**: cards of 1 to 25, each player cuts a number for everyone, five lines (B-I-N-G-O) wins. In the 75-ball games you press BINGO! and the server checks your line; the winner's name goes up on every screen. On your own you can practise against the caller.
+- **Bingo** (`js/bingo.js`, rules in `js/bingo-rules.js`): every card is different. An automatic caller (a ball every 3, 5 or 8 seconds), the host as Bingo master (calls, doesn't play), or **take turns**: cards of 1 to 25, each player cuts a number for everyone, five lines (B-I-N-G-O) wins. In the 75-ball games you press BINGO! and the server checks your line; the winner's name goes up on every screen.
 
 **Settings** (☰ → Settings, or the small sliders next to Surprise me): mute every game, and choose which games Surprise me picks from.
 

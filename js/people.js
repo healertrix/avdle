@@ -14,7 +14,8 @@
   ];
   // Fame = number of Wikipedia language editions with an article about them.
   const tierOf = (p) => (p.fame >= 160 ? 0 : p.fame >= 120 ? 1 : p.fame >= 95 ? 2 : p.fame >= 80 ? 3 : 4);
-  const HINT_FACTOR = 0.5;
+  const HINT_FACTOR = 0.5; // a hint: half the points
+  const OPTIONS_FACTOR = 0.25; // four names to pick from: a quarter
 
   let LIST = null;
   let BY_ID = {};
@@ -84,11 +85,13 @@
     return false;
   }
 
-  function judge(p, guess, hinted) {
+  // help: false, true or "hint" (a hint: half the points), or "options" (4 names to pick from: a quarter)
+  function judge(p, guess, help) {
     if (!p || !match(p, guess)) return { correct: false, tier: tierOf(p), points: 0 };
     const t = tierOf(p);
-    return { correct: true, tier: t, points: Math.round(TIERS[t].points * (hinted ? HINT_FACTOR : 1)) };
+    return { correct: true, tier: t, points: Math.round(TIERS[t].points * factorOf(help)) };
   }
+  const factorOf = (help) => (help === "options" ? OPTIONS_FACTOR : help ? HINT_FACTOR : 1);
 
   // ---------- drawing a game ----------
   // Difficulty levels, as the fame tier for each of five people.

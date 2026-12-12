@@ -1,5 +1,5 @@
 // Imposter: one hint word for every secret word. Only the imposter sees it (when hints are on).
-// It points near the word without giving it away: "Biryani" -> "Rice", "Eiffel Tower" -> "Iron".
+// It points near the word without giving it away: "Cricket" -> "Wicket", "Eiffel Tower" -> "Iron".
 // One line per word: "Secret word|Hint". Shared by the browser and the room server.
 (function (W) {
   const RAW = `
