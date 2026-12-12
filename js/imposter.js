@@ -83,11 +83,13 @@
   // ---------- shared settings: imposters, categories, hint, talk time ----------
   // imposters: 0 = auto (one, two from 6 players, three from 10)
   const SET = () => {
-    const s = { imposters: 0, cats: ["indians", "bollywood", "food", "movies"], hint: true, time: 120, ...store.get("settings", {}) };
-    if (s.imposters === 1) s.imposters = 0;
+    const s = { imposters: 1, cats: ["indians", "bollywood", "food", "movies"], hint: true, time: 120, ...store.get("settings", {}) };
+    if (!(s.imposters >= 1)) s.imposters = 1; // older saves had 0 = auto
     return s;
   };
-  const autoImps = (n) => (n >= 10 ? 3 : n >= 6 ? 2 : 1);
+  // the most imposters a group can have: fewer than half the players
+  const maxImps = (players) => Math.max(1, Math.floor((players - 1) / 2));
+  const needFor = (n) => 2 * n + 1;
   function seg(opts, value, onPick) {
     const r = el("div", "im-seg");
     for (const [v, label, note] of opts) {
@@ -111,14 +113,29 @@
   function settingsUI(set, players, onChange) {
     const box = el("div", "im-settings");
     const max = Math.max(1, Math.min(3, Math.floor((players - 1) / 2)));
-    if (set.imposters > max) set.imposters = 0;
-    // Auto (one, two from 6 players, three from 10), or 2 or 3; each needs enough players to bluff among
+    if (set.imposters > max) set.imposters = max;
+    // 1, 2, 3 or your own number; more imposters need more players (fewer than half can be imposters)
     const f1 = el("div", "im-field");
-    const need = { 2: 5, 3: 7 };
-    f1.append(el("p", "im-label", "Imposters"), seg([[0, "Auto", `${autoImps(players)} for ${players} players`], [2, "2", max >= 2 ? "" : `${need[2]}+ players`], [3, "3", max >= 3 ? "" : `${need[3]}+ players`]], set.imposters, (v) => {
-      if (v && v > max) return toastIm(`${v} imposters need at least ${need[v]} players.`);
+    const pick = (v) => {
+      if (v > max) return toastIm(`${v} imposters need at least ${needFor(v)} players.`);
       onChange({ ...set, imposters: v });
-    }));
+    };
+    f1.append(el("p", "im-label", "Imposters"), seg([1, 2, 3].map((n) => [n, String(n), n > max ? `${needFor(n)}+ players` : ""]), set.imposters, pick));
+    const own = el("div", "im-own-time" + (set.imposters > 3 ? " on" : ""));
+    const num = el("input", "im-input im-num");
+    num.type = "number";
+    num.min = 1;
+    num.max = 10;
+    num.inputMode = "numeric";
+    num.placeholder = "#";
+    num.setAttribute("aria-label", "Your own number of imposters");
+    if (set.imposters > 3) num.value = set.imposters;
+    num.addEventListener("change", () => {
+      const v = Math.max(1, Math.min(10, Math.round(+num.value || 0)));
+      if (v) pick(v);
+    });
+    own.append(el("small", null, set.imposters > 3 ? `Custom: ${set.imposters} imposters` : `Or your own number (up to ${max} for ${players} players)`), num);
+    f1.append(own);
     const f2 = el("div", "im-field");
     const chips = el("div", "im-chips");
     for (const [k, c] of Object.entries(WORDS)) {
@@ -264,7 +281,7 @@
     if (!pool.length) pool = WORDS[cat].words;
     const word = pool[Math.floor(Math.random() * pool.length)];
     L.used.add(word);
-    const n = Math.max(1, Math.min(L.set.imposters || autoImps(L.players.length), Math.floor((L.players.length - 1) / 2)));
+    const n = Math.max(1, Math.min(L.set.imposters || 1, maxImps(L.players.length)));
     R = { cat, word, imp: new Set(shuffle(L.players.map((_, i) => i)).slice(0, n)), k: 0, starter: Math.floor(Math.random() * L.players.length) };
     meta(`Round ${L.round}`);
     passTo();

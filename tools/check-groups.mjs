@@ -186,7 +186,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ps[0].send({ t: "istart", imposters: 0, hint: true });
   const cards = ps.map((p) => p.last("icard"));
   const imps = cards.filter((c) => c.imposter);
-  ok(imps.length === 1, "Imposter: auto gives one imposter for 4 players");
+  ok(imps.length === 1, "Imposter: one imposter for 4 players");
   ok(imps[0] && imps[0].hint && !imps[0].word && !imps[0].cat, "Imposter: the imposter sees a hint word, no category");
   const crew = cards.find((c) => !c.imposter);
   ok(crew && crew.word && !crew.hint && !crew.cat, "Imposter: the crew see only the word");

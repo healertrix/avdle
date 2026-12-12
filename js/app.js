@@ -1586,10 +1586,14 @@
       const s = { rounds: 7, level: 2, timer: 30, ...store.get("wpRoom", {}) };
       return `${s.rounds} moments · ${window.Warpath ? window.Warpath.LEVEL_NAMES[s.level] : ""} · ${T(s.timer)}`;
     }
-    if (g === "kbc") return { mode: "normal", ...store.get("kbcRoom", {}) }.mode === "tough" ? "Tough questions" : "Easy to hard, like the show";
+    if (g === "kbc") {
+      const s = kbcRoom();
+      if (s.game === "custom") return `Custom: ${s.n} questions · ${T(s.t)}${s.mode === "tough" ? " · tough" : ""}`;
+      return s.mode === "tough" ? "Tough questions" : "17 questions, easy to hard, like the show";
+    }
     if (g === "imposter") {
       const s = imposterRoom();
-      return `${s.imposters ? `${s.imposters} imposters` : "Imposters: auto"} · ${s.hint ? "hint word for the imposter" : "no hint"} · ${s.cats.length} categories`;
+      return `${s.imposters > 1 ? `${s.imposters} imposters` : "1 imposter"} · ${s.hint ? "hint word for the imposter" : "no hint"} · ${s.cats.length} categories`;
     }
     if (g === "ludo") return store.get("ludoRoom", { cpu: true }).cpu ? "Computer plays empty colours" : "Only people";
     if (g === "bingo") {
@@ -1609,11 +1613,13 @@
   }
   const imposterRoom = () => {
     const W = window.IMPOSTER_WORDS || {};
-    const s = { imposters: 0, hint: true, cats: ["indians", "bollywood", "food", "movies"], ...store.get("imposterRoom", {}) };
+    const s = { imposters: 1, hint: true, cats: ["indians", "bollywood", "food", "movies"], ...store.get("imposterRoom", {}) };
+    if (!(s.imposters >= 1)) s.imposters = 1; // older saves had 0 = auto
     s.cats = s.cats.filter((k) => W[k]);
     if (!s.cats.length) s.cats = Object.keys(W).slice(0, 4);
     return s;
   };
+  const kbcRoom = () => ({ mode: "normal", game: "show", n: 10, t: 30, ...store.get("kbcRoom", {}) });
   const bingoRoom = () => ({ mode: "classic", caller: "auto", speed: 5, ...store.get("bingoRoom", {}) });
   function lobbySettings(g) {
     const st = roomDefaults();
@@ -1665,7 +1671,9 @@
         store.set("imposterRoom", { ...s, ...patch });
         drawLobby();
       };
-      lobbySeg(box, "Imposters", [[0, "Auto", "1, or 2 from 6 players"], [2, "2"], [3, "3"]], s.imposters, (v) => put({ imposters: v }));
+      const IO = [[1, "1"], [2, "2", "5+ players"], [3, "3", "7+ players"]];
+      lobbySeg(box, "Imposters", IO, s.imposters, (v) => put({ imposters: v }));
+      customBox(box.lastChild.querySelector(".seg"), s.imposters, IO, 1, 10, "Number of imposters", (v) => put({ imposters: v }));
       lobbySeg(box, "Hint for the imposter", [[true, "Hint word", "A word close to the secret"], [false, "No hint", "Harder for the imposter"]], s.hint, (v) => put({ hint: v }));
       const w = el("div", "set-group");
       w.append(el("p", "set-label", `Words from · ${s.cats.length} of ${Object.keys(W).length}`));
@@ -1702,11 +1710,20 @@
       ], s.mode === "turns" ? "turns" : s.caller, (v) => put(v === "turns" ? { mode: "turns" } : { mode: "classic", caller: v }));
       if (s.mode !== "turns" && s.caller === "auto") lobbySeg(box, "A new ball every", [[3, "3 s"], [5, "5 s"], [8, "8 s"]], s.speed, (v) => put({ speed: v }));
     } else if (g === "kbc") {
-      const s = { mode: "normal", ...store.get("kbcRoom", {}) };
-      lobbySeg(box, "Questions", [["normal", "Normal", "Easy to hard, like the show"], ["tough", "Tough", "Hard from the start"]], s.mode, (v) => {
-        store.set("kbcRoom", { ...s, mode: v });
+      const s = kbcRoom();
+      const put = (patch) => {
+        store.set("kbcRoom", { ...s, ...patch });
         drawLobby();
-      });
+      };
+      lobbySeg(box, "Game", [["show", "Like the show", "17 questions, the show's clock"], ["custom", "Custom game", "Your number of questions and clock"]], s.game, (v) => put({ game: v }));
+      lobbySeg(box, "Questions", [["normal", "Normal", "Easy to hard"], ["tough", "Tough", "Hard from the start"]], s.mode, (v) => put({ mode: v }));
+      if (s.game === "custom") {
+        const NO = [5, 10, 15].map((n) => [n, String(n)]);
+        lobbySeg(box, "Number of questions · from a random rung of the ladder, up to 17", NO, s.n, (v) => put({ n: v }));
+        customBox(box.lastChild.querySelector(".seg"), s.n, NO, 1, 17, "Number of questions", (v) => put({ n: v }));
+        lobbySeg(box, "Time per question", TIMER_OPTS, s.t, (v) => put({ t: v }));
+        customBox(box.lastChild.querySelector(".seg"), s.t, TIMER_OPTS, 5, 300, "Seconds per question", (v) => put({ t: v }));
+      }
     } else {
       const api = window.SportsQuiz && window.SportsQuiz.games[g];
       if (!api || !api.setup) return;
@@ -1831,8 +1848,8 @@
     if (g === "warpath") return openWarpath({ room: true, settings: store.get("wpRoom", {}), code, auto });
     if (g === "kbc") {
       if (!window.KBC) return;
-      const s = { mode: "normal", ...store.get("kbcRoom", {}) };
-      return code ? window.KBC.open({ join: code, auto: true }) : window.KBC.open({ mode: s.mode, party: true });
+      const s = kbcRoom();
+      return code ? window.KBC.open({ join: code, auto: true }) : window.KBC.open({ mode: s.mode, party: true, custom: s.game === "custom" ? { n: s.n, t: s.t } : null });
     }
     if (g === "imposter") {
       if (!window.Imposter) return;
@@ -2173,6 +2190,11 @@
     if (!r || r.state !== "round") return;
     const box = $("#mpBoard");
     box.replaceChildren();
+    // on phones it's a small tab on the left edge: your score; tap for everyone's
+    if (!box.dataset.tap) {
+      box.dataset.tap = "1";
+      box.addEventListener("click", () => box.classList.toggle("open"));
+    }
     const sorted = [...r.players].sort((a, b) => b.score - a.score);
     for (const p of sorted) {
       const row = el("div", "row" + (p.id === MP.me ? " me" : "") + (p.connected ? "" : " off"));

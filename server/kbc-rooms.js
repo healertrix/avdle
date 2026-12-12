@@ -388,7 +388,8 @@ function connect(ws) {
         room.usedWords.add(word);
         // 0 = auto: one imposter, two from 6 players, three from 10
         const auto = here.length >= 10 ? 3 : here.length >= 6 ? 2 : 1;
-        const n = Math.max(1, Math.min(m.imposters ? num(m.imposters, 1, 3) : auto, Math.floor((here.length - 1) / 2)));
+        // the host's number (1-10), never half the players or more; 0 (older clients) = auto
+        const n = Math.max(1, Math.min(m.imposters ? num(m.imposters, 1, 10) : auto, Math.floor((here.length - 1) / 2)));
         const ids = here.map((s) => s.id);
         for (let i = ids.length - 1; i > 0; i--) {
           const j = randInt(i + 1);

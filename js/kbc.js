@@ -22,8 +22,24 @@
     tough: [2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5],
   };
   const LETTERS = ["A", "B", "C", "D"];
-  const timeOf = (i) => (i < 5 ? 45 : i < 10 ? 60 : 0);
-  const safeBelow = (i) => (i > 9 ? LADDER[9] : i > 4 ? LADDER[4] : 0);
+  const timeOf = (i) => (G && G.clock != null ? G.clock : i < 5 ? 45 : i < 10 ? 60 : 0);
+  // a custom room game: n questions (1-17) in a row up the ladder from a random rung (the same rung for
+  // everyone in the room, from the round's seed); each question is that rung's difficulty and money
+  function rungsFor(n, seed) {
+    const k = Math.max(1, Math.min(N, Math.round(n) || N));
+    const start = Math.floor(seeded(`${seed}:start`)() * (N - k + 1));
+    return Array.from({ length: k }, (_, j) => start + j);
+  }
+  const nextRung = (i) => (G && G.rungs ? G.rungs[G.rungs.indexOf(i) + 1] : i + 1);
+  const lastRung = (i) => (G && G.rungs ? i === G.rungs[G.rungs.length - 1] : i === N - 1);
+  const qCount = () => (G && G.rungs ? G.rungs.length : N);
+  const qNum = (i) => (G && G.rungs ? G.rungs.indexOf(i) + 1 : i + 1);
+  let custom = null; // the host's custom game for a room: { n, t } (t: seconds a question, 0 = no clock)
+  // a padav only counts once you've climbed past it (a custom game that starts above it hasn't)
+  const safeBelow = (i) => {
+    const passed = (p) => i > p && (!G || !G.rungs || G.rungs.includes(p));
+    return passed(9) ? LADDER[9] : passed(4) ? LADDER[4] : 0;
+  };
   const LIFE = [
     ["fifty", "50:50", "50:50"],
     ["poll", "poll", "Audience poll"],
@@ -390,7 +406,7 @@
     // ---- party ----
     if (m.t === "start" && party()) {
       if (window.Party) window.Party.began("kbc");
-      NET.round = { seed: m.seed, mode: m.mode, round: m.round };
+      NET.round = { seed: m.seed, mode: m.mode, round: m.round, opts: m.opts || {} };
       NET.results = null;
       stopWatching();
       layer.replaceChildren();
@@ -722,7 +738,7 @@
     if (playing) {
       if (V.q.id !== lastQid) {
         lastQid = V.q.id;
-        $("#kbcQnum").textContent = V.sur ? `Surprise question ${V.sur}` : V.endless ? `∞ Question ${V.endless.asked}${V.endless.lap > 1 ? ` · lap ${V.endless.lap}` : ""} · rung ${V.i + 1} of ${N}` : `Question ${V.i + 1} of ${N}`;
+        $("#kbcQnum").textContent = V.sur ? `Surprise question ${V.sur}` : V.endless ? `∞ Question ${V.endless.asked}${V.endless.lap > 1 ? ` · lap ${V.endless.lap}` : ""} · rung ${V.i + 1} of ${N}` : `Question ${qNum(V.i)} of ${qCount()}`;
         const plate = $("#kbcPlate");
         plate.replaceChildren(el("small", null, PADAV.has(V.i) ? "Padav question for" : V.i >= 14 ? "Big money" : "Playing for"), el("b", null, money(LADDER[V.i])));
         plate.classList.toggle("big", V.i >= 14);
@@ -1185,7 +1201,7 @@
     const modeWrap = el("div", "kbc-row kbc-mode-pick");
     const start = button("Start the round  →", "gold big", () => {
       err.textContent = "";
-      netSend({ t: "start", mode });
+      netSend({ t: "start", mode, opts: custom || {} });
     });
     const note = el("p", "kbc-p small");
     b.append(info, who, modeWrap, note, err, row(button("Leave", "", () => (netLeave(), showIntro())), start));
@@ -1333,7 +1349,7 @@
       li.append(
         el("span", "kbc-res-rank", k === 0 && r.won ? "👑" : String(k + 1)),
         el("span", "kbc-res-name", r.name + (r.id === NET.id ? " (you)" : "")),
-        el("span", "kbc-res-how", `${r.right}/${N} right · ${HOW[r.how] || ""}`),
+        el("span", "kbc-res-how", `${r.right}/${NET.round && NET.round.opts && NET.round.opts.n ? Math.min(N, NET.round.opts.n) : N} right · ${HOW[r.how] || ""}`),
         el("b", "kbc-res-amt", money(r.won))
       );
       ol.append(li);
@@ -1341,7 +1357,7 @@
     b.append(ol);
     if (window.Party && window.Party.inRoom("kbc")) b.append(row(button("Back to the room  →", "gold big", () => window.Party.back())));
     else if (isHost()) {
-      const again = button("Play another round  →", "gold big", () => netSend({ t: "start", mode }));
+      const again = button("Play another round  →", "gold big", () => netSend({ t: "start", mode, opts: custom || {} }));
       b.append(row(button("Leave", "", () => close(true)), button("Back to the room", "", () => netSend({ t: "lobby" })), again));
     } else b.append(el("p", "kbc-p small center", `Waiting for ${nameOf(NET.host)} to start the next round…`), row(button("Leave the room", "", () => close(true))));
     V.scr = "end";
@@ -1523,6 +1539,10 @@
       alt = tiers.map((tier) => draw(tier, used, r));
     } else qs = tiers.map((tier) => draw(tier, used));
     G = { used, tiers, qs, alt, log: [], expert: null, party: !!round, end: null, endless: o.endless ? { asked: 0, right: 0, best: 0, lap: 1 } : null };
+    // the host's custom game: fewer questions along the ladder, and their own clock
+    const ro = round && round.opts;
+    if (ro && ro.n) G.rungs = rungsFor(ro.n, round.seed);
+    if (ro && ro.t != null && ro.t >= 0) G.clock = Math.round(ro.t);
     const outfit = V.outfit;
     V = blankV();
     V.outfit = outfit;
@@ -1532,6 +1552,7 @@
     V.names = { lead: playerName, partner: duo() ? otherName() : "" };
     V.scr = "play";
     lastQid = lastModal = null;
+    if (G.rungs) V.i = G.rungs[0];
     setHost("happy", "namaste");
     playIntro();
     await say(duo() ? line("welcomeDuo", { name: playerName, partner: V.names.partner }) : line("welcome", { name: playerName }), { ms: 5200 });
@@ -1558,7 +1579,7 @@
     const intro = V.sur ? `A surprise question, for ${money(LADDER[V.i])}.` : V.i === 14 ? line("q15") : V.i === 15 ? line("q16") : V.i === 16 ? line("q17") : line("q", { n: V.i + 1, amt: money(LADDER[V.i]) });
     await say(intro, { ms: V.i >= 14 ? 2600 : 1500 });
     if (!alive(t)) return;
-    if (V.i === 10 && !V.sur) {
+    if (V.i === 10 && !V.sur && G.clock == null) {
       await say(line("noClock"), { ms: 2000 });
       if (!alive(t)) return;
     }
@@ -1699,7 +1720,7 @@
       say(line(jackpot ? "jackpot" : "crore", { name: playerName }), { ms: jackpot ? 10000 : 6000 });
       await wait(jackpot ? 11200 : 6700);
       if (!alive(t)) return;
-      if (V.i === 16 && !G.endless) return endGame(true);
+      if ((V.i === 16 || (G.rungs && lastRung(V.i))) && !G.endless) return endGame(V.i === 16);
       setHost("proud", "clap");
       return solution("right");
     }
@@ -1814,9 +1835,9 @@
       return;
     }
     const next =
-      m.kind === "right" && m.i < N - 1
-        ? button(`Next: ${money(LADDER[m.i + 1])} question  →`, "gold big", () => {
-            V.i = m.i + 1;
+      m.kind === "right" && !lastRung(m.i)
+        ? button(`Next: ${money(LADDER[nextRung(m.i)])} question  →`, "gold big", () => {
+            V.i = nextRung(m.i);
             V.modal = null;
             askQuestion();
           })
@@ -1969,7 +1990,7 @@
     b.append(
       el("p", "kbc-eyebrow", m.endless ? "∞ Endless · your best rung" : m.jackpot ? "Crorepati!" : "Game over"),
       cheque,
-      el("p", "kbc-p center", m.endless ? `${m.right} of ${m.asked} answered correctly${m.laps > 1 ? ` · ${m.laps - 1} full lap${m.laps > 2 ? "s" : ""} to ₹7 Crore` : ""}.` : `${m.right} of ${N} answered correctly${m.quit ? " · walked away while ahead" : ""}.`)
+      el("p", "kbc-p center", m.endless ? `${m.right} of ${m.asked} answered correctly${m.laps > 1 ? ` · ${m.laps - 1} full lap${m.laps > 2 ? "s" : ""} to ₹7 Crore` : ""}.` : `${m.right} of ${qCount()} answered correctly${m.quit ? " · walked away while ahead" : ""}.`)
     );
     if (V.party && party()) {
       // group game: your result goes on the board; watch the others until everyone's done
@@ -2104,6 +2125,7 @@
       mode = opts.mode;
       store.set("mode", mode);
     }
+    if ("custom" in opts) custom = opts.custom || null;
     if (opts.duo) {
       store.set("players", "duo");
       showIntro();
