@@ -479,3 +479,29 @@ body.bg-open { overflow: hidden; }
 @keyframes pd-leg { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
 @keyframes pd-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.1); } }
 @media (prefers-reduced-motion: reduce) { .lu-party::before, .lu-party-conf, .lu-panda, .lu-panda i, .pd-crown, .pd-head { animation: none !important; } }
+
+/* ---------- Ludo on wide screens: the players at the sides, so the board gets the whole height ---------- */
+@media (min-aspect-ratio: 1/1) {
+  .lu-main { padding: 14px 16px; overflow: hidden; }
+  .lu-table { --side: clamp(118px, 17vw, 210px); --bw: min(calc(100dvh - 100px), calc(100vw - 2 * var(--side) - 72px), 820px);
+    width: auto; grid-template-columns: var(--side) var(--bw) var(--side); grid-template-rows: 1fr 1fr; gap: 14px 18px; align-items: stretch; }
+  .lu-panels, .lu-panels.top { display: contents; margin: 0; }
+  .lu-board { grid-column: 2; grid-row: 1 / span 2; width: var(--bw); }
+  .lu-panel[data-p="0"] { grid-column: 1; grid-row: 1; align-self: start; }
+  .lu-panel[data-p="3"] { grid-column: 1; grid-row: 2; align-self: end; }
+  .lu-panel[data-p="1"] { grid-column: 3; grid-row: 1; align-self: start; }
+  .lu-panel[data-p="2"] { grid-column: 3; grid-row: 2; align-self: end; }
+  .lu-panel { flex-direction: column; justify-content: center; text-align: center; gap: 8px; padding: 14px 10px; min-height: 0; }
+  .lu-panels .lu-panel:last-child { justify-content: center; text-align: center; }
+  .lu-panel .lu-av { order: 0; width: 52px; height: 52px; } .lu-panel .lu-av svg { width: 32px; height: 42px; }
+  .lu-panel .lu-who { order: 1; align-items: center; max-width: 100%; }
+  .lu-panel .lu-die-slot { order: 2; margin: 0 !important; width: 64px; height: 64px; }
+  .lu-panel.now { transform: none; }
+}
+/* tall screens: the players stay above and below, kept compact so nothing needs scrolling */
+@media (max-aspect-ratio: 1/1) {
+  .lu-table { --bw: min(96vw, calc(100dvh - 222px), 640px); gap: 8px; }
+  .lu-panels.top { margin-bottom: 12px; }
+  .lu-main { padding: 12px 8px 10px; }
+  .lu-panel { min-height: 52px; padding: 6px 9px; }
+}
