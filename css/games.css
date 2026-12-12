@@ -505,3 +505,8 @@ body.bg-open { overflow: hidden; }
   .lu-main { padding: 12px 8px 10px; }
   .lu-panel { min-height: 52px; padding: 6px 9px; }
 }
+
+/* the tokens' stacking stays inside the board, so menus, Exit, the help and the winner's party sit on top */
+.lu-board { isolation: isolate; z-index: 0; }
+.lu-top { position: relative; z-index: 20; }
+.lu-party { z-index: 80; }
