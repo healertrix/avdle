@@ -100,13 +100,25 @@
     }
     return r;
   }
+  function toastIm(msg) {
+    const t = document.getElementById("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastIm.id);
+    toastIm.id = setTimeout(() => t.classList.remove("show"), 2400);
+  }
   function settingsUI(set, players, onChange) {
     const box = el("div", "im-settings");
     const max = Math.max(1, Math.min(3, Math.floor((players - 1) / 2)));
     if (set.imposters > max) set.imposters = 0;
-    // one imposter is the usual game, so it's just "Auto"; 2 and 3 only show when there are enough players
+    // Auto (one, two from 6 players, three from 10), or 2 or 3; each needs enough players to bluff among
     const f1 = el("div", "im-field");
-    if (max >= 2) f1.append(el("p", "im-label", "Imposters"), seg([[0, "Auto", `${autoImps(players)} for ${players} players`], ...[2, 3].filter((n) => n <= max).map((n) => [n, String(n)])], set.imposters, (v) => onChange({ ...set, imposters: v })));
+    const need = { 2: 5, 3: 7 };
+    f1.append(el("p", "im-label", "Imposters"), seg([[0, "Auto", `${autoImps(players)} for ${players} players`], [2, "2", max >= 2 ? "" : `${need[2]}+ players`], [3, "3", max >= 3 ? "" : `${need[3]}+ players`]], set.imposters, (v) => {
+      if (v && v > max) return toastIm(`${v} imposters need at least ${need[v]} players.`);
+      onChange({ ...set, imposters: v });
+    }));
     const f2 = el("div", "im-field");
     const chips = el("div", "im-chips");
     for (const [k, c] of Object.entries(WORDS)) {

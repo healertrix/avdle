@@ -113,7 +113,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(!a.last("players").players.find((p) => p.name === "Ben").ready, "Friends room: ready resets for the next run");
   a.send({ t: "setlist", list: ["kbc"] });
   ok(a.last("error") && /Finish/.test(a.last("error").msg), "Friends room: games stay put while one is on");
+  const errs = a.got.filter((m) => m.t === "error").length;
+  a.send({ t: "stage", i: 1 });
+  ok(a.got.filter((m) => m.t === "error").length === errs + 1 && b.last("stage").stage.i === 0, "Friends room: the next game waits until everyone is ready");
+  b.send({ t: "ready", v: true });
+  a.send({ t: "stage", i: 1 });
+  ok(b.last("stage").stage.i === 1 && !a.last("players").players.find((p) => p.name === "Ben").ready, "Friends room: on to the next game, everyone readies up again");
+  b.send({ t: "ready", v: true });
   a.send({ t: "stage", i: 2 });
+  ok(a.last("players").players.find((p) => p.name === "Ben").ready, "Friends room: finishing keeps who's ready");
+  b.send({ t: "chat", text: "gg" });
+  ok(a.last("chat") && a.last("chat").text === "gg", "Friends room: one chat for the room");
   a.send({ t: "setlist", list: ["footble"], notes: ["n"] });
   ok(b.last("plist").list.join() === "footble", "Friends room: the host changes the game after the run");
   a.send({ t: "reset" });
@@ -125,6 +135,46 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const more = [1, 2, 3, 4].map(() => client());
   more.forEach((x, i) => x.send({ t: "join", code: lc, game: "party", name: "P" + i }));
   ok(more[3].last("error") && !more[3].last("joined"), "Friends room: Ludo rooms stop at 4");
+}
+
+// a friends room playing Imposter: chat is paused
+{
+  const a = client(), b = client();
+  a.send({ t: "create", kind: "party", game: "party", name: "A", list: ["imposter"] });
+  b.send({ t: "join", code: a.last("joined").code, game: "party", name: "B" });
+  b.send({ t: "ready", v: true });
+  a.send({ t: "pstart" });
+  b.send({ t: "chat", text: "it's a food" });
+  ok(!a.last("chat") && b.last("error") && /paused/.test(b.last("error").msg), "Friends room: no chat during Imposter");
+}
+
+// Lifle rooms: 4 names come from the server and leave a quarter of the points
+{
+  const hubA = require("../server/rooms.js");
+  const mk = () => {
+    const c = { got: [], ws: { readyState: 1, send: (x) => c.got.push(JSON.parse(x)), close() {} } };
+    c.conn = hubA.connect(c.ws);
+    c.send = (m) => c.conn.message(JSON.stringify(m));
+    c.last = (t) => [...c.got].reverse().find((m) => m.t === t);
+    return c;
+  };
+  const a = mk();
+  a.send({ t: "create", name: "A", settings: { rounds: 1, cats: ["people"], timer: 0 } });
+  a.send({ t: "start" });
+  const r = a.last("room");
+  ok(r.state === "round" && r.kind === "people", "Lifle room: a people round");
+  a.send({ t: "opts", round: 0 });
+  const o = a.last("opts");
+  ok(o && o.names && o.names.length === 4, "Lifle room: 4 names sent");
+  const People = require("../js/people.js");
+  const right = o && o.names.find((n) => People.LIST.some((p) => p.name === n && People.clue(p).born && JSON.stringify(People.clue(p)) === JSON.stringify(r.clue)));
+  a.send({ t: "guess", round: 0, text: right || "" });
+  const res = a.last("result");
+  ok(res && res.hint === "options" && (!res.correct || res.points === Math.round(People.TIERS[res.tier].points * 0.25)), "Lifle room: 4 names score a quarter");
+  // custom question counts and clocks
+  const c = mk();
+  c.send({ t: "create", name: "C", settings: { rounds: 37, cats: ["places"], timer: 75 } });
+  ok(c.last("room").settings.rounds === 37 && c.last("room").settings.timer === 75, "Map room: custom questions and clock");
 }
 
 // Imposter: the imposter gets a hint word, the crew the word

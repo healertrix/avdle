@@ -1433,6 +1433,8 @@
       showLobby();
     } else if (m.t === "hint") {
       if (MP.room && m.round === MP.room.round) showHintText(m.text);
+    } else if (m.t === "opts") {
+      if (MP.room && m.round === MP.room.round && S.phase === "guess") showOptionNames(m.names || []);
     } else if (m.t === "result" && m.kind === "people") {
       mpPersonResult(m);
     } else if (m.t === "result" && m.kind === "year") {
@@ -1650,9 +1652,12 @@
         store.set("wpRoom", { ...s, [k]: v });
         drawLobby();
       };
-      lobbySeg(box, "Number of questions", [5, 7, 10, 15, 20].map((n) => [n, String(n)]), s.rounds, set("rounds"));
+      const RO = [5, 7, 10, 15, 20].map((n) => [n, String(n)]);
+      lobbySeg(box, "Number of questions", RO, s.rounds, set("rounds"));
+      customBox(box.lastChild.querySelector(".seg"), s.rounds, RO, 1, 50, "Number of questions", set("rounds"));
       lobbySeg(box, "Difficulty", [1, 2, 3, 4, 5].map((v) => [v, W ? W.LEVEL_NAMES[v] : String(v)]), s.level, set("level"));
       lobbySeg(box, "Time per moment", TIMER_OPTS, s.timer, set("timer"));
+      customBox(box.lastChild.querySelector(".seg"), s.timer, TIMER_OPTS, 5, 300, "Seconds per moment", set("timer"));
     } else if (g === "imposter") {
       const s = imposterRoom();
       const W = window.IMPOSTER_WORDS || {};
@@ -1964,6 +1969,27 @@
     ["hard", "Hard", "Deep cuts for experts"],
   ];
   const TIMER_OPTS = [0, 20, 30, 45, 60, 90].map((t) => [t, t ? `${t} s` : "No clock"]);
+  // a "Custom" number box at the end of a row of choices (questions 1-50, seconds 5-300)
+  function customBox(seg, value, presets, min, max, label, onPick, disabled) {
+    const own = el("input", "lobby-num");
+    own.type = "number";
+    own.min = min;
+    own.max = max;
+    own.inputMode = "numeric";
+    own.placeholder = "Custom";
+    own.setAttribute("aria-label", `${label}: your own number`);
+    own.disabled = !!disabled;
+    if (value && !presets.some((o) => o[0] === value)) {
+      own.value = value;
+      own.classList.add("on");
+    }
+    own.addEventListener("change", () => {
+      const n = Math.round(+own.value || 0);
+      if (!n) return;
+      onPick(Math.max(min, Math.min(max, n)));
+    });
+    seg.append(own);
+  }
   function renderRoomSettings(box, st, editable, onChange, fixed) {
     box.replaceChildren();
     const group = (title, opts, key, wide) => {
@@ -1992,9 +2018,11 @@
       box.append(g);
     }
     group("Number of questions", ROUNDS_OPTS, "rounds");
+    customBox(box.lastChild.querySelector(".seg"), st.rounds, ROUNDS_OPTS, 1, 50, "Number of questions", (n) => onChange({ ...st, rounds: n }), !editable);
     if (cats.includes("people")) group("How famous are the people?", LEVEL_OPTS, "level", true);
     if (cats.includes("years")) group("How hard are the dates?", YEAR_LEVEL_OPTS, "yearLevel", true);
     group("Time per question", TIMER_OPTS, "timer");
+    customBox(box.lastChild.querySelector(".seg"), st.timer, TIMER_OPTS, 5, 300, "Seconds per question", (n) => onChange({ ...st, timer: n }), !editable);
     if (!editable) box.append(el("p", "small center", "The host sets the rules."));
   }
 
@@ -2393,7 +2421,7 @@
     $("#hintBtn").disabled = false;
     $("#passBtn").disabled = false;
     $("#optsBtn").disabled = false;
-    $("#optsBtn").hidden = S.mode === "multi";
+    $("#optsBtn").hidden = false;
     $("#guessOpts").hidden = true;
     $("#guessOpts").replaceChildren();
     $("#guessExtra").hidden = false;
@@ -2419,14 +2447,18 @@
 
   // Multiple choice: four names, one of them right. Worth a quarter of the points (a hint is half).
   function showOptions() {
-    if (S.phase !== "guess" || S.mode === "multi") return;
-    const p = S.people[S.idx];
+    if (S.phase !== "guess") return;
     S.hint = "options";
     $("#optsBtn").disabled = true;
     $("#hintBtn").disabled = true;
+    // in a room the server knows the answer, so it sends the 4 names
+    if (S.mode === "multi") return mpSend({ t: "opts", round: MP.room.round });
+    showOptionNames(P.choices(S.people[S.idx]));
+  }
+  function showOptionNames(names) {
     const box = $("#guessOpts");
     box.replaceChildren(
-      ...P.choices(p).map((name) => {
+      ...names.map((name) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "btn guess-opt";

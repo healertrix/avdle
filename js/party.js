@@ -5,8 +5,10 @@
 // game's own room, each run of games (run), everyone's score and ready flag.
 // On Start, the host's browser makes each game's room with the options picked here and shares the code;
 // everyone else is taken into it behind a "starting" screen, and the game starts once everyone is in.
-// When a game ends, everyone comes back here. Several games: last place 1 point per game, one more for each
-// place higher; most points wins.
+// When a game ends nobody is pulled away from the standings: the tab on the screen edge says "I'm ready"
+// and opens the room when you choose. Ready-up happens before every game, including between games.
+// The room has one chat for all its games (paused while Imposter is on).
+// Several games: last place 1 point per game, one more for each place higher; most points wins.
 (() => {
   "use strict";
   const el = (tag, cls, text) => {
@@ -22,7 +24,7 @@
   const HUES = ["#e8765f", "#5b8def", "#3fae6a", "#9b74e8", "#e0a33a", "#e05a8a", "#38a8b8", "#8a9a3a"];
   const hue = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 
-  const P = { ws: null, code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null, run: 0 }, run: 0, creds: null, opened: -1, joined: -1, sent: {}, leaving: false };
+  const P = { ws: null, code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null, run: 0 }, run: 0, creds: null, opened: -1, joined: -1, sent: {}, leaving: false, chat: [], unread: 0, left: false };
   const isHost = () => P.me != null && P.me === P.host;
   const lobbyMode = () => P.stage.i < 0 || P.stage.i >= P.list.length;
   const inGame = () => !lobbyMode();
@@ -58,11 +60,20 @@
   splash.setAttribute("aria-live", "polite");
   const splashCard = el("div", "party-splash-card");
   splash.append(funBg(), splashCard);
-  const pill = el("button", "party-pill");
-  pill.type = "button";
-  pill.hidden = true;
-  pill.addEventListener("click", () => show());
-  document.body.append(ov, splash, pill);
+  // the dock: a small tab on the screen edge (open the room, unread chat) and, after your game, "I'm ready"
+  const dock = el("div", "party-dock");
+  dock.hidden = true;
+  const tab = el("button", "pd-tab");
+  tab.type = "button";
+  tab.addEventListener("click", () => show());
+  const readyBtn = el("button", "pd-ready");
+  readyBtn.type = "button";
+  readyBtn.addEventListener("click", () => {
+    const me = P.players.find((p) => p.id === P.me);
+    send({ t: "ready", v: !(me && me.ready) });
+  });
+  dock.append(readyBtn, tab);
+  document.body.append(ov, splash, dock);
   // the host's game picker lives in one node, so editing isn't interrupted when the page redraws
   const picker = el("div", "pr-picker");
   const pickGames = el("div", "lobby-games pr-pick-games");
@@ -73,7 +84,9 @@
   function show() {
     render();
     ov.hidden = false;
+    P.unread = 0;
     hideSplash();
+    paintPill();
   }
   function hide() {
     ov.hidden = true;
@@ -137,6 +150,9 @@
   }
 
   function render() {
+    // keep typing in the chat when the page redraws
+    const a = document.activeElement;
+    chatFocus = !!(a && card.contains(a) && a.closest(".pr-chat-form"));
     card.replaceChildren();
     const many = P.list.length > 1;
     const i = P.stage.i;
@@ -148,10 +164,7 @@
     const acts = el("div", "pr-head-acts");
     const copy = btn("Copy link", "", () => copyLink(copy));
     acts.append(copy);
-    if (inGame()) {
-      const x = btn("Back to the game", "", hide);
-      acts.append(x);
-    }
+    if (inGame() || P.opened >= 0) acts.append(btn(P.left && inGame() ? "Rejoin the game" : "Back to the game", "", backToGame));
     acts.append(btn("Leave", "ghost", leaveNight));
     head.append(code, acts);
     card.append(head);
@@ -160,12 +173,21 @@
     if (inGame()) {
       card.append(el("h3", "party-title", many ? `Game ${i + 1} of ${P.list.length}: ${nameOf(P.list[i])}` : `Playing ${nameOf(P.list[0])}`));
       if (hasScores()) card.append(scoreTable());
+      const next = many && i + 1 < P.list.length;
+      if (next) card.append(peopleList(`Ready for ${nameOf(P.list[i + 1])}`));
       const row = el("div", "party-acts");
       if (isHost()) {
-        if (many && i + 1 < P.list.length) row.append(btn(`Next game: ${nameOf(P.list[i + 1])} →`, "primary", () => send({ t: "stage", i: i + 1 })));
+        if (next) {
+          const waiting = P.players.filter((p) => p.online && p.id !== P.host && !p.ready);
+          const go = btn(waiting.length ? `Waiting for ${waiting.length} to be ready…` : `Next game: ${nameOf(P.list[i + 1])} →`, "primary", () => send({ t: "stage", i: i + 1 }));
+          go.disabled = waiting.length > 0;
+          row.append(go);
+        }
         row.append(btn("End the game for everyone", "", () => send({ t: "reset" })));
-      } else row.append(el("span", "party-wait", many ? "The host moves everyone to the next game." : "You're back in the room when the game ends."));
+      } else if (next) row.append(readyToggle());
+      else row.append(el("span", "party-wait", "When the game ends, get ready here for the next one."));
       card.append(row);
+      card.append(chatBox());
       return;
     }
 
@@ -176,25 +198,8 @@
       card.append(res);
     }
     const grid = el("div", "pr-grid");
-    const people = el("section", "pr-sec");
-    const ready = P.players.filter((p) => p.online && (p.ready || p.id === P.host)).length;
-    people.append(el("p", "pr-label", `Players · ${ready} of ${online().length} ready${P.list[0] === "ludo" ? " · up to 4" : ""}`));
-    const ul = el("ul", "pr-people");
-    for (const p of P.players) {
-      const r = p.ready || p.id === P.host;
-      const li = el("li", (p.online ? "" : "off ") + (r ? "ready" : ""));
-      const av = el("span", "pr-av", [...String(p.name || "?").trim()][0]?.toUpperCase() || "•");
-      av.style.setProperty("--c", hue(p.name));
-      li.append(av, el("span", "pr-name", `${p.name}${p.id === P.me ? " (you)" : ""}`));
-      li.append(el("em", r ? "ok" : "", !p.online ? "away" : p.id === P.host ? "host" : r ? "ready ✓" : "not ready"));
-      ul.append(li);
-    }
-    if (P.players.length < 2) {
-      const li = el("li", "wait");
-      li.append(el("span", "pr-av dots", "+"), el("span", null, "Invite friends with the code or Copy link"));
-      ul.append(li);
-    }
-    people.append(ul);
+    const people = peopleList("Players");
+    people.append(chatBox());
 
     const games = el("section", "pr-sec pr-games-sec");
     if (isHost()) {
@@ -234,19 +239,115 @@
       go.disabled = few || waiting.length > 0;
       foot.append(go);
       if (!few && waiting.length) foot.append(el("small", "party-note", `Not ready yet: ${waiting.map((p) => p.name).join(", ")}`));
-    } else {
-      const me = P.players.find((p) => p.id === P.me);
-      const r = !!(me && me.ready);
-      const b = btn(r ? "Ready ✓  (tap to undo)" : "I'm ready", r ? "big is-ready" : "primary big", () => send({ t: "ready", v: !r }));
-      foot.append(b, el("small", "party-note", r ? "The host starts when everyone is ready." : "Tap when you're ready to play."));
-    }
+    } else foot.append(readyToggle(true));
     card.append(foot);
   }
+  function peopleList(title) {
+    const sec = el("section", "pr-sec");
+    const ready = P.players.filter((p) => p.online && (p.ready || p.id === P.host)).length;
+    sec.append(el("p", "pr-label", `${title} · ${ready} of ${online().length} ready${P.list[0] === "ludo" ? " · up to 4" : ""}`));
+    const ul = el("ul", "pr-people");
+    for (const p of P.players) {
+      const r = p.ready || p.id === P.host;
+      const li = el("li", (p.online ? "" : "off ") + (r ? "ready" : ""));
+      const av = el("span", "pr-av", [...String(p.name || "?").trim()][0]?.toUpperCase() || "•");
+      av.style.setProperty("--c", hue(p.name));
+      li.append(av, el("span", "pr-name", `${p.name}${p.id === P.me ? " (you)" : ""}`));
+      li.append(el("em", r ? "ok" : "", !p.online ? "away" : p.id === P.host ? "host" : r ? "ready ✓" : "not ready"));
+      ul.append(li);
+    }
+    if (P.players.length < 2) {
+      const li = el("li", "wait");
+      li.append(el("span", "pr-av dots", "+"), el("span", null, "Invite friends with the code or Copy link"));
+      ul.append(li);
+    }
+    sec.append(ul);
+    return sec;
+  }
+  function readyToggle(big) {
+    const me = P.players.find((p) => p.id === P.me);
+    const r = !!(me && me.ready);
+    const wrap = el("div", "pr-ready");
+    wrap.append(btn(r ? "Ready ✓  (tap to undo)" : "I'm ready", (r ? "is-ready" : "primary") + (big ? " big" : ""), () => send({ t: "ready", v: !r })));
+    if (big) wrap.append(el("small", "party-note", r ? "The host starts when everyone is ready." : "Tap when you're ready to play."));
+    return wrap;
+  }
+
+  // ---------- one chat for the whole room (paused while Imposter is on) ----------
+  const chatQuiet = () => inGame() && P.list[P.stage.i] === "imposter";
+  let chatDraft = "";
+  function chatBox() {
+    const box = el("section", "pr-chat");
+    box.append(el("p", "pr-label", "Room chat"));
+    const log = el("ol", "pr-chat-log");
+    for (const m of P.chat.slice(-60)) {
+      const li = el("li", m.id === P.me ? "me" : "");
+      if (m.id !== P.me) li.append(el("b", null, m.by));
+      li.append(el("span", null, m.text));
+      log.append(li);
+    }
+    if (!P.chat.length) log.append(el("li", "sys", "Say hi 👋"));
+    box.append(log);
+    if (chatQuiet()) {
+      box.append(el("p", "party-note", "Chat is paused while Imposter is on: no passing the word!"));
+    } else {
+      const f = el("form", "pr-chat-form");
+      f.autocomplete = "off";
+      const inp = el("input");
+      inp.maxLength = 240;
+      inp.placeholder = "Message the room…";
+      inp.setAttribute("aria-label", "Chat message");
+      inp.value = chatDraft;
+      inp.addEventListener("input", () => (chatDraft = inp.value));
+      inp.addEventListener("keydown", (e) => e.stopPropagation());
+      const go = el("button", "btn primary", "Send");
+      go.type = "submit";
+      f.append(inp, go);
+      f.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const t = inp.value.trim();
+        if (!t) return;
+        send({ t: "chat", text: t });
+        inp.value = chatDraft = "";
+      });
+      box.append(f);
+      const chips = el("div", "pr-chips");
+      for (const t of ["👋 Hi!", "Ready!", "One more?", "GG 🎉", "Wait for me"]) {
+        const c = el("button", "pr-chip", t);
+        c.type = "button";
+        c.addEventListener("click", () => send({ t: "chat", text: t }));
+        chips.append(c);
+      }
+      box.append(chips);
+      if (chatFocus) setTimeout(() => inp.isConnected && inp.focus({ preventScroll: true }), 0);
+    }
+    requestAnimationFrame(() => (log.scrollTop = log.scrollHeight));
+    return box;
+  }
+  let chatFocus = false;
+  // back to the game screen; if you'd left the game, join it again
+  function backToGame() {
+    hide();
+    if (P.left && inGame() && PG()) {
+      P.left = false;
+      const g = P.list[P.stage.i];
+      if (P.stage.code) PG().open(g, P.stage.code);
+    }
+  }
   function paintPill() {
-    pill.hidden = !P.code || !inGame() || !ov.hidden || !splash.hidden;
-    if (pill.hidden) return;
-    const i = P.stage.i;
-    pill.replaceChildren(el("i", null, "🎉"), el("span", null, `Room ${P.code}${P.list.length > 1 ? ` · game ${i + 1}/${P.list.length}` : ""}`), el("b", null, "Room ▸"));
+    dock.hidden = !P.code || !ov.hidden || !splash.hidden || (!inGame() && P.opened < 0);
+    if (dock.hidden) return;
+    tab.replaceChildren(el("i", null, "🎉"), el("small", null, P.code));
+    tab.title = `Room ${P.code}: open the room`;
+    tab.setAttribute("aria-label", `Open room ${P.code}${P.unread ? `, ${P.unread} new messages` : ""}`);
+    if (P.unread) tab.append(el("em", null, String(Math.min(99, P.unread))));
+    // once your game is over, get ready right from the standings
+    const done = P.opened >= 0 && (P.sent[P.opened] || lobbyMode());
+    const nextUp = lobbyMode() || P.stage.i + 1 < P.list.length;
+    const me = P.players.find((p) => p.id === P.me);
+    readyBtn.hidden = isHost() || !done || !nextUp;
+    readyBtn.classList.toggle("on", !!(me && me.ready));
+    readyBtn.textContent = me && me.ready ? "Ready ✓" : "I'm ready";
   }
   new MutationObserver(paintPill).observe(ov, { attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(paintPill).observe(splash, { attributes: true, attributeFilter: ["hidden"] });
@@ -308,8 +409,8 @@
       return paintPill();
     }
     if (i >= P.list.length) {
-      // the run is over: anyone still finishing their game carries on and comes back here after
-      if (P.opened < 0 || P.sent[P.opened]) show();
+      // the run is over: nobody is pulled off their standings; the dock has "I'm ready" and the room
+      if (P.opened < 0) show();
       return paintPill();
     }
     if (P.opened >= 0 && P.opened !== i) closeOpened();
@@ -317,6 +418,7 @@
     if (P.opened !== i) {
       P.opened = i;
       P.joined = -1;
+      P.left = false;
       window.PartyHook = {
         g,
         onCode(code) {
@@ -331,7 +433,7 @@
           send({ t: "score", i, value: Math.round(+res.value || 0), label: String(res.label || "") });
           // the last game: the host ends the run, and everyone comes back to the room
           if (i === P.list.length - 1 && isHost()) setTimeout(() => send({ t: "stage", i: P.list.length }), 400);
-          setTimeout(show, 2600);
+          paintPill();
         },
       };
       hide();
@@ -356,6 +458,7 @@
     if (!node) continue;
     new MutationObserver(() => {
       if (!node.hidden || closing || !P.code || P.opened < 0 || ROOTS[P.list[P.opened]] !== id) return;
+      P.left = true;
       hideSplash();
       show();
     }).observe(node, { attributes: true, attributeFilter: ["hidden"] });
@@ -391,7 +494,7 @@
     }
     if (m.t === "joined") {
       const first = !P.code;
-      Object.assign(P, { code: m.code, me: m.id, host: m.host, players: m.players || [], list: m.list || [], notes: m.notes || [], creds: { code: m.code, token: m.token } });
+      Object.assign(P, { code: m.code, me: m.id, host: m.host, players: m.players || [], list: m.list || [], notes: m.notes || [], chat: m.chat || [], creds: { code: m.code, token: m.token } });
       history.replaceState(null, "", `${location.pathname}?party=${m.code}`);
       const st = m.stage || { i: -1, code: null, run: 0 };
       // home underneath, so closing anything never leaves an empty page
@@ -419,6 +522,25 @@
       if (!ov.hidden) render();
       return;
     }
+    if (m.t === "chat") {
+      P.chat.push(m);
+      if (P.chat.length > 100) P.chat.shift();
+      if (!ov.hidden) {
+        const log = card.querySelector(".pr-chat-log");
+        if (log) {
+          log.querySelector(".sys")?.remove();
+          const li = el("li", m.id === P.me ? "me" : "");
+          if (m.id !== P.me) li.append(el("b", null, m.by));
+          li.append(el("span", null, m.text));
+          log.append(li);
+          log.scrollTop = log.scrollHeight;
+        }
+      } else if (m.id !== P.me) {
+        P.unread++;
+        paintPill();
+      }
+      return;
+    }
     if (m.t === "plist") {
       Object.assign(P, { list: m.list || [], notes: m.notes || [] });
       if (!ov.hidden) render();
@@ -440,7 +562,7 @@
     setTimeout(() => ws && ws.close(), 100);
     closeOpened();
     window.PartyHook = null;
-    Object.assign(P, { code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null, run: 0 }, run: 0, creds: null, opened: -1, joined: -1, sent: {} });
+    Object.assign(P, { code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null, run: 0 }, run: 0, creds: null, opened: -1, joined: -1, sent: {}, chat: [], unread: 0, left: false });
     pickerFor = null;
     if (PG() && PG().pickerDone) PG().pickerDone();
     hide();

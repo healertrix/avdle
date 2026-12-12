@@ -444,8 +444,10 @@
   }
   function syncChat() {
     const on = !!NET.code;
-    $("#kbcChat").hidden = !on;
-    $("#kbcChatBtn").hidden = !on;
+    // in a friends room, the room's own chat is used (one chat for every game)
+    const own = on && !(window.Party && window.Party.inRoom("kbc"));
+    $("#kbcChat").hidden = !own;
+    $("#kbcChatBtn").hidden = !own;
     $("#kbcBoard").hidden = !party();
     root.classList.toggle("is-duo", on);
     if (!on) {

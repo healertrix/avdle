@@ -556,7 +556,17 @@ function connect(ws) {
         // the host moves everyone to game i, then shares that game's room code once it's made
         if (room.game !== "party" || seat.id !== room.hostId) return;
         const i = num(m.i, -1, room.list.length);
-        if (i !== room.stage.i) room.stage = { i, code: null, run: room.stage.run || 0 };
+        // moving on to the next game waits until everyone here says they're ready
+        if (i !== room.stage.i && i >= 0 && i < room.list.length && i > room.stage.i && room.stage.i >= 0) {
+          const waiting = seated(room).filter((s) => s.ws && s.id !== room.hostId && !s.ready);
+          if (waiting.length) return fail(`Waiting for ${waiting.map((s) => s.name).join(", ")} to be ready.`);
+        }
+        if (i !== room.stage.i) {
+          room.stage = { i, code: null, run: room.stage.run || 0 };
+          // a new game starting: everyone readies up again for the one after (finishing keeps who's ready)
+          if (i >= 0 && i < room.list.length) for (const s of seated(room)) s.ready = false;
+          toAll(room, boardMsg(room));
+        }
         else if (typeof m.code === "string" && /^[A-Z]{4}$/.test(m.code)) room.stage.code = m.code;
         else return;
         return toAll(room, { t: "stage", stage: room.stage });
@@ -626,6 +636,8 @@ function connect(ws) {
       case "chat": {
         const text = clean(m.text, 240);
         if (!text) return;
+        // a friends room keeps quiet while Imposter is on (no passing the word)
+        if (room.game === "party" && room.stage && room.stage.i >= 0 && room.list[room.stage.i] === "imposter") return fail("Chat is paused during Imposter.");
         const msg = { by: seat.name, id: seat.id, role: seat.role, text, at: Date.now() };
         room.chat.push(msg);
         if (room.chat.length > 80) room.chat.shift();

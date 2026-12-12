@@ -57,7 +57,7 @@ const TIMERS = [0, 20, 30, 45, 60, 90];
 const LEGACY_MODE = { places: 0, people: 100, mix: 50 };
 function cleanSettings(x, prev = DEFAULT_SETTINGS) {
   const o = x && typeof x === "object" ? x : {};
-  const rounds = Number.isInteger(o.rounds) && o.rounds >= 3 && o.rounds <= 20 ? o.rounds : prev.rounds;
+  const rounds = okRounds(o.rounds) ? o.rounds : prev.rounds;
   let cats = Array.isArray(o.cats) ? [...new Set(o.cats.filter((c) => CATS.includes(c)))] : null;
   if (!cats || !cats.length) {
     // older clients sent a people percentage or a mode
@@ -69,8 +69,15 @@ function cleanSettings(x, prev = DEFAULT_SETTINGS) {
     cats,
     level: People.LEVELS.includes(o.level) ? o.level : prev.level,
     yearLevel: W.LEVELS.includes(o.yearLevel) ? o.yearLevel : prev.yearLevel || 2,
-    timer: TIMERS.includes(o.timer) ? o.timer : prev.timer,
+    timer: okTimer(o.timer) ? o.timer : prev.timer,
   };
+}
+// the host can also type their own number of questions (1-50) and clock (5 s to 5 min)
+function okRounds(n) {
+  return Number.isInteger(n) && n >= 1 && n <= 50;
+}
+function okTimer(t) {
+  return t === 0 || TIMERS.includes(t) || (Number.isInteger(t) && t >= 5 && t <= 300);
 }
 
 // Warpath rooms (guess the year) are their own game: rounds, difficulty 1-5, clock.
@@ -79,9 +86,9 @@ const WAR_DEFAULTS = { rounds: 7, level: 2, timer: 0, empire: "maurya" };
 function cleanWarSettings(x, prev = WAR_DEFAULTS) {
   const o = x && typeof x === "object" ? x : {};
   return {
-    rounds: Number.isInteger(o.rounds) && o.rounds >= 3 && o.rounds <= 20 ? o.rounds : prev.rounds,
+    rounds: okRounds(o.rounds) ? o.rounds : prev.rounds,
     level: W.LEVELS.includes(o.level) ? o.level : prev.level,
-    timer: TIMERS.includes(o.timer) ? o.timer : prev.timer,
+    timer: okTimer(o.timer) ? o.timer : prev.timer,
     empire: W.EMPIRES.includes(o.empire) ? o.empire : prev.empire,
   };
 }
@@ -191,6 +198,7 @@ function nextRound(room) {
   room.round++;
   room.picks = new Map();
   room.hints = new Set();
+  room.opts = new Set(); // players who asked for 4 names this round
   room.state = room.round >= roundsOf(room) ? "over" : "round";
   room.deadline = 0;
   if (room.state === "round" && room.settings.timer) {
@@ -220,7 +228,8 @@ function endRound(room) {
       const res = pick ? E.judge(item.prompt, pick.country) : { correct: false, tier: null, points: 0 };
       entry = { kind: "places", prompt: item.prompt.id, country: pick ? pick.country : null, lonlat: pick ? pick.lonlat : null, ...res };
     } else {
-      const hint = room.hints.has(pl.id);
+      // 4 names leave a quarter of the points, a hint half
+      const hint = room.opts && room.opts.has(pl.id) ? "options" : room.hints.has(pl.id);
       const guess = pick ? pick.guess : null;
       const res = guess ? People.judge(item.person, guess, hint) : { correct: false, tier: People.tierOf(item.person), points: 0 };
       entry = { kind: "people", person: item.person.id, guess, hint, ...res };
@@ -359,6 +368,12 @@ function connect(ws) {
         if (!item || item.kind !== "people" || m.round !== room.round || room.picks.has(me.id)) return;
         room.hints.add(me.id);
         return send(ws, { t: "hint", round: room.round, text: People.hint(item.person) });
+      }
+      case "opts": {
+        const item = current(room);
+        if (!item || item.kind !== "people" || m.round !== room.round || room.picks.has(me.id)) return;
+        room.opts.add(me.id);
+        return send(ws, { t: "opts", round: room.round, names: People.choices(item.person) });
       }
       case "guess": {
         if (current(room)?.kind !== "people" || m.round !== room.round) return;
