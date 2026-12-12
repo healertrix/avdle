@@ -1479,6 +1479,8 @@
     $("#lobbyJoin").hidden = false;
     $("#lobbyRoom").hidden = true;
     $("#mpBack").hidden = false;
+    $("#mpBack").textContent = EDIT ? "← Back to the room" : "← Back to home";
+    $("#mpStatus").textContent = "";
     $("#mpOffline").hidden = canMulti;
     $("#mpCreate").disabled = $("#mpJoin").disabled = !canMulti;
     $("#mpName").value = (PF && PF.name()) || store.get("name", "");
@@ -1516,6 +1518,9 @@
     $("#mpStart").hidden = !isHost;
     $("#mpWaitHost").hidden = isHost;
     $("#mpStart").textContent = r.players.length < 2 ? "Start (waiting for friends? you can play solo)" : `Start game · ${r.players.length} players`;
+    // in a friends room the game starts by itself once everyone is here
+    const ph = window.PartyHook;
+    if (isHost && ph && AVDLE_CATS[ph.g] && window.Party) window.Party.autoStart(ph.g, r.players.filter((p) => p.connected).length, () => mpSend({ t: "start" }));
   }
 
   function mpName() {
@@ -1524,17 +1529,22 @@
     if (PF && $("#mpName").value.trim()) PF.setName(n);
     return n;
   }
-  // ---------- Play with friends: tick one game or several, set each up, then create (or join any code) ----------
-  // One game: that game's own room. Several: a game night (js/party.js) that plays them one after another.
+  // ---------- Play with friends: pick games, set them up, then create (or join any code) ----------
+  // Every room is a friends room (js/party.js): the same screen with the code, Copy link and Edit options,
+  // whether it plays one quiz game, several one after another, or one party game.
+  // Quiz games can be ticked together; a party game (Imposter, Ludo, Bingo) is played on its own.
   const LOBBY_GAMES = [
     ["maple", "🍁", "Maple", "Pin the country", "#d8402c"],
     ["lifle", "★", "Lifle", "Who lived here?", "#5b3fb0"],
-    ["dates", "📅", "Dates", "Guess the year", "#2a6fc0"],
     ["warpath", "⚔", "Warpath", "Guess the year, fight", "#07080c"],
     ["kbc", "₹", "Crorepati", "KBC-style quiz", "#0d1550"],
     ["cricketle", "🏏", "Cricketle", "Cricket trivia", "#3f8a2a"],
     ["footble", "⚽", "Footble", "Football trivia", "#1e9b52"],
+    ["imposter", "🤫", "Imposter", "Find the bluffer · 3+", "#7a2a6a", true],
+    ["ludo", "🎲", "Ludo", "Up to 4 players", "#d0402c", true],
+    ["bingo", "🅱", "Bingo", "Everyone gets a card", "#e08a1e", true],
   ];
+  const GROUP = new Set(LOBBY_GAMES.filter((x) => x[5]).map((x) => x[0]));
   const LOBBY_LEDE = {
     maple: "Everyone pins a country for the same prompts. Rarer right answers score more.",
     lifle: "Everyone sees the same birth and death pins. Name the person.",
@@ -1543,13 +1553,60 @@
     kbc: "Anyone with the code can join. Same 17 questions for everyone; if you're out, watch the others or leave.",
     cricketle: "Everyone bats the same balls: same questions, same order. Most runs wins.",
     footble: "Everyone gets the same chances: same questions, same order. Most points wins.",
+    imposter: "Everyone's phone gets the secret word, except the imposter's, which gets a hint word. Give clues, then vote.",
+    ludo: "Up to 4 friends, each on their own phone. The computer can play the empty colours.",
+    bingo: "Everyone gets their own card, no two the same. First to finish a line and call Bingo wins.",
   };
   const AVDLE_CATS = { maple: ["places"], lifle: ["people"], dates: ["years"] };
-  const GAME_NAME = Object.fromEntries(LOBBY_GAMES.map((x) => [x[0], x[2]]));
+  const GAME_NAME = { ...Object.fromEntries(LOBBY_GAMES.map((x) => [x[0], x[2]])), dates: "Dates" };
+  let EDIT = null; // the host editing a room's games: { list, cb }
   const lobbyPicked = () => {
-    const l = store.get("lobbyGames", [store.get("lobbyGame", "maple")]).filter((g) => GAME_NAME[g]);
-    return l.length ? l : ["maple"];
+    if (EDIT) return EDIT.list;
+    const l = store.get("lobbyGames", [store.get("lobbyGame", "maple")]).filter((g) => GAME_NAME[g] && g !== "dates");
+    const g = l.find((x) => GROUP.has(x));
+    return g ? [g] : l.length ? l : ["maple"];
   };
+  const setPicked = (l) => (EDIT ? (EDIT.list = l) : store.set("lobbyGames", l));
+  // one line per game for the room screen: what the host picked
+  function lobbyNote(g) {
+    const T = (t) => (t ? `${t} s a question` : "no clock");
+    if (AVDLE_CATS[g]) {
+      const s = lobbySettings(g);
+      return `${s.rounds} questions · ${T(s.timer)}`;
+    }
+    if (g === "warpath") {
+      const s = { rounds: 7, level: 2, timer: 30, ...store.get("wpRoom", {}) };
+      return `${s.rounds} moments · ${window.Warpath ? window.Warpath.LEVEL_NAMES[s.level] : ""} · ${T(s.timer)}`;
+    }
+    if (g === "kbc") return { mode: "normal", ...store.get("kbcRoom", {}) }.mode === "tough" ? "Tough questions" : "Easy to hard, like the show";
+    if (g === "imposter") {
+      const s = imposterRoom();
+      return `${s.imposters ? `${s.imposters} imposters` : "Imposters: auto"} · ${s.hint ? "hint word for the imposter" : "no hint"} · ${s.cats.length} categories`;
+    }
+    if (g === "ludo") return store.get("ludoRoom", { cpu: true }).cpu ? "Computer plays empty colours" : "Only people";
+    if (g === "bingo") {
+      const s = bingoRoom();
+      return s.mode === "turns" ? "Take turns cutting numbers · 5 lines wins" : s.caller === "master" ? "Host is the Bingo master" : `Automatic caller · a ball every ${s.speed} s`;
+    }
+    const api = window.SportsQuiz && window.SportsQuiz.games[g];
+    try {
+      const su = api.setup();
+      return su.fields.map((f) => {
+        const o = f.options && f.options.find((y) => y[0] === su.settings[f.key]);
+        return o ? o[1] : `${su.settings[f.key]} ${f.label.toLowerCase()}`;
+      }).join(" · ");
+    } catch {
+      return "";
+    }
+  }
+  const imposterRoom = () => {
+    const W = window.IMPOSTER_WORDS || {};
+    const s = { imposters: 0, hint: true, cats: ["indians", "bollywood", "food", "movies"], ...store.get("imposterRoom", {}) };
+    s.cats = s.cats.filter((k) => W[k]);
+    if (!s.cats.length) s.cats = Object.keys(W).slice(0, 4);
+    return s;
+  };
+  const bingoRoom = () => ({ mode: "classic", caller: "auto", speed: 5, ...store.get("bingoRoom", {}) });
   function lobbySettings(g) {
     const st = roomDefaults();
     st.cats = (AVDLE_CATS[g] || ["places"]).slice();
@@ -1590,6 +1647,49 @@
       lobbySeg(box, "Number of questions", [5, 7, 10, 15, 20].map((n) => [n, String(n)]), s.rounds, set("rounds"));
       lobbySeg(box, "Difficulty", [1, 2, 3, 4, 5].map((v) => [v, W ? W.LEVEL_NAMES[v] : String(v)]), s.level, set("level"));
       lobbySeg(box, "Time per moment", TIMER_OPTS, s.timer, set("timer"));
+    } else if (g === "imposter") {
+      const s = imposterRoom();
+      const W = window.IMPOSTER_WORDS || {};
+      const put = (patch) => {
+        store.set("imposterRoom", { ...s, ...patch });
+        drawLobby();
+      };
+      lobbySeg(box, "Imposters", [[0, "Auto", "1, or 2 from 6 players"], [2, "2"], [3, "3"]], s.imposters, (v) => put({ imposters: v }));
+      lobbySeg(box, "Hint for the imposter", [[true, "Hint word", "A word close to the secret"], [false, "No hint", "Harder for the imposter"]], s.hint, (v) => put({ hint: v }));
+      const w = el("div", "set-group");
+      w.append(el("p", "set-label", `Words from · ${s.cats.length} of ${Object.keys(W).length}`));
+      const chips = el("div", "lobby-chips");
+      for (const [k, c] of Object.entries(W)) {
+        const on = s.cats.includes(k);
+        const b = el("button", "lobby-chip" + (on ? " on" : ""), c.label);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(on));
+        b.addEventListener("click", () => {
+          const next = on ? s.cats.filter((x) => x !== k) : [...s.cats, k];
+          if (next.length) put({ cats: next });
+        });
+        chips.append(b);
+      }
+      w.append(chips);
+      box.append(w);
+    } else if (g === "ludo") {
+      const s = { cpu: true, ...store.get("ludoRoom", {}) };
+      lobbySeg(box, "Empty colours", [[true, "Computer plays them", "Always a 4-player board"], [false, "Leave them empty", "Only the people in the room"]], s.cpu, (v) => {
+        store.set("ludoRoom", { ...s, cpu: v });
+        drawLobby();
+      });
+    } else if (g === "bingo") {
+      const s = bingoRoom();
+      const put = (patch) => {
+        store.set("bingoRoom", { ...s, ...patch });
+        drawLobby();
+      };
+      lobbySeg(box, "How the numbers are called", [
+        ["auto", "Automatic caller", "A ball every few seconds; everyone plays"],
+        ["master", "Bingo master", "The host calls the numbers and doesn't play"],
+        ["turns", "Take turns", "Each player cuts a number for everyone; 5 lines wins"],
+      ], s.mode === "turns" ? "turns" : s.caller, (v) => put(v === "turns" ? { mode: "turns" } : { mode: "classic", caller: v }));
+      if (s.mode !== "turns" && s.caller === "auto") lobbySeg(box, "A new ball every", [[3, "3 s"], [5, "5 s"], [8, "8 s"]], s.speed, (v) => put({ speed: v }));
     } else if (g === "kbc") {
       const s = { mode: "normal", ...store.get("kbcRoom", {}) };
       lobbySeg(box, "Questions", [["normal", "Normal", "Easy to hard, like the show"], ["tough", "Tough", "Hard from the start"]], s.mode, (v) => {
@@ -1647,31 +1747,40 @@
     const picked = lobbyPicked();
     const list = $("#lobbyGames");
     list.replaceChildren();
-    for (const [id, icon, name, sub, color] of LOBBY_GAMES) {
-      const on = picked.includes(id);
-      const b = el("button", "lg" + (on ? " on" : ""));
-      b.type = "button";
-      b.setAttribute("role", "checkbox");
-      b.setAttribute("aria-checked", String(on));
-      const i = el("i", null, icon);
-      i.style.setProperty("--lg", color);
-      const n = on && picked.length > 1 ? el("em", "lg-n", String(picked.indexOf(id) + 1)) : null;
-      b.append(i, el("b", null, name), el("small", null, sub));
-      if (n) b.append(n);
-      b.addEventListener("click", () => {
-        // tick to add (played in the order you tick them), tick again to drop; at least one stays
-        const next = on ? picked.filter((g) => g !== id) : [...picked, id];
-        if (!next.length) return;
-        store.set("lobbyGames", next);
-        drawLobby();
-      });
-      list.append(b);
+    for (const grp of [false, true]) {
+      list.append(el("p", "lg-group", grp ? "Party games · one at a time" : "Quiz games · tick one or more"));
+      for (const [id, icon, name, sub, color, group] of LOBBY_GAMES) {
+        if (!!group !== grp) continue;
+        const on = picked.includes(id);
+        const b = el("button", "lg" + (on ? " on" : "") + (group ? " lg-solo" : ""));
+        b.type = "button";
+        b.setAttribute("role", group ? "radio" : "checkbox");
+        b.setAttribute("aria-checked", String(on));
+        const i = el("i", null, icon);
+        i.style.setProperty("--lg", color);
+        const n = on && picked.length > 1 ? el("em", "lg-n", String(picked.indexOf(id) + 1)) : null;
+        b.append(i, el("b", null, name), el("small", null, sub));
+        if (n) b.append(n);
+        b.addEventListener("click", () => {
+          // a party game replaces everything; quiz games tick on and off (played in the order ticked)
+          let next;
+          if (group) next = [id];
+          else if (on) next = picked.filter((g) => g !== id);
+          else next = [...picked.filter((g) => !GROUP.has(g)), id];
+          if (!next.length) return;
+          setPicked(next);
+          drawLobby();
+        });
+        list.append(b);
+      }
     }
     const many = picked.length > 1;
     $("#lobbyLede").textContent = many
-      ? `Game night: ${picked.map((g) => GAME_NAME[g]).join(", then ")}. One room, one game after another; the winner of each game gets the most points.`
+      ? `${picked.map((g) => GAME_NAME[g]).join(", then ")}: one room, one game after another. The winner of each game gets the most points.`
       : LOBBY_LEDE[picked[0]];
-    $("#mpCreate").textContent = many ? `Create a game night · ${picked.length} games` : "Create a room";
+    $("#mpCreate").textContent = EDIT ? "Save changes" : "Create room";
+    $("#lobbyName").hidden = $("#lobbyJoinRow").hidden = $("#lobbyOr").hidden = !!EDIT;
+    $("#lobbyTitle").textContent = EDIT ? "Edit the room" : "Pick a game";
     const box = $("#createSettings");
     box.replaceChildren();
     for (const g of picked) {
@@ -1706,10 +1815,20 @@
       const s = { mode: "normal", ...store.get("kbcRoom", {}) };
       return code ? window.KBC.open({ join: code, auto: true }) : window.KBC.open({ mode: s.mode, party: true });
     }
+    if (g === "imposter") {
+      if (!window.Imposter) return;
+      const s = imposterRoom();
+      return window.Imposter.open(code ? { room: code, auto: true } : { create: true, settings: s });
+    }
+    if (g === "ludo") return window.Ludo && window.Ludo.openRoom(code || null, store.get("ludoRoom", { cpu: true }));
+    if (g === "bingo") return window.Bingo && window.Bingo.openRoom(code || null, bingoRoom());
     const api = window.SportsQuiz && window.SportsQuiz.games[g];
     if (api) api.open({ room: code || true, auto });
   }
   function exitGameRoom(g) {
+    if (g === "imposter") return window.Imposter && window.Imposter.close();
+    if (g === "ludo") return window.Ludo && window.Ludo.close(true);
+    if (g === "bingo") return window.Bingo && window.Bingo.close(true);
     if (AVDLE_CATS[g]) {
       if (MP.creds) mpLeave(true);
       return showHome();
@@ -1719,7 +1838,28 @@
     const api = window.SportsQuiz && window.SportsQuiz.games[g];
     if (api && api.exit) api.exit();
   }
-  window.PartyGames = { open: openGameRoom, exit: exitGameRoom, name: (g) => GAME_NAME[g], icon: (g) => (LOBBY_GAMES.find((x) => x[0] === g) || [])[1] };
+  // the host edits a friends room's games: the same picker, with Save instead of Create
+  function editRoom(list, cb) {
+    EDIT = { list: list.filter((g) => GAME_NAME[g] && g !== "dates"), cb };
+    if (!EDIT.list.length) EDIT.list = ["maple"];
+    showLobby();
+  }
+  function endEdit(save) {
+    const e = EDIT;
+    EDIT = null;
+    $("#lobby").hidden = true;
+    showHome();
+    if (e) e.cb(save ? e.list : null, save ? e.list.map(lobbyNote) : null);
+  }
+  // Play with friends with one game ticked (from inside Ludo, Bingo or Imposter)
+  window.openFriends = (g) => {
+    if (g && GAME_NAME[g]) store.set("lobbyGames", [g]);
+    navigate(() => showLobby());
+  };
+  window.PartyGames = {
+    open: openGameRoom, exit: exitGameRoom, edit: editRoom, home: () => showHome(),
+    name: (g) => GAME_NAME[g], icon: (g) => (LOBBY_GAMES.find((x) => x[0] === g) || [, "📅"])[1],
+  };
 
   // which game a code belongs to: ask both room servers
   function probe(path, code) {
@@ -1749,10 +1889,12 @@
     });
   }
   $("#mpCreate").addEventListener("click", () => {
+    if (EDIT) return endEdit(true);
+    if (!canMulti) return toast("Rooms need the Avdle server.");
     mpName();
     const picked = lobbyPicked();
-    if (picked.length > 1) return window.Party && window.Party.create(picked);
-    openGameRoom(picked[0]);
+    $("#mpStatus").textContent = "Making your room…";
+    window.Party && window.Party.create(picked, picked.map(lobbyNote));
   });
   $("#mpJoin").addEventListener("click", async () => {
     const code = $("#mpCode").value.trim().toUpperCase();
@@ -1763,7 +1905,9 @@
     const [k, a] = await Promise.all([probe("/ws-kbc", code), probe("/ws", code)]);
     $("#mpStatus").textContent = "";
     if (k === "party") return window.Party && window.Party.join(code);
-    if (k === "imposter") return window.Imposter && window.Imposter.open({ room: code });
+    if (k === "imposter") return window.Imposter && window.Imposter.open({ room: code, auto: true });
+    if (k === "ludo") return window.Ludo && window.Ludo.openRoom(code);
+    if (k === "bingo") return window.Bingo && window.Bingo.openRoom(code);
     if (k) return openGameRoom(k, code);
     if (a === "warpath") return openGameRoom("warpath", code);
     if (a) return openGameRoom("maple", code); // a map room: its own settings say what it plays
@@ -1885,7 +2029,7 @@
     mpLeave(false);
     showHome();
   });
-  $("#mpBack").addEventListener("click", showHome);
+  $("#mpBack").addEventListener("click", () => (EDIT ? endEdit(false) : showHome()));
 
   function mpLeave(silent) {
     mpSend({ t: "leave" });
@@ -2580,6 +2724,7 @@
     else if (go === "infinite" || go === "maple") chooseMaple();
     else if (go === "surprise") navigate(() => surprise(1));
     else if (go === "profile") showProfile();
+    else if (go === "settings") showSettings();
     else if (go === "people") choosePeople();
     else if (go === "friends") navigate(() => showLobby());
     else if (GO[go]) navigate(GO[go]);
@@ -2626,10 +2771,16 @@
   // Your profile: a username for every room, and your best in each game
   // =====================================================================
   const PF = window.Profile;
-  const initial = (n) => (n ? [...n.trim()][0].toUpperCase() : "?");
+  // no username yet: a little person, not a "?" (the ? button is How to play)
+  const PERSON = '<svg class="me-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg>';
+  const paintInitial = (box, n) => {
+    const v = n && n.trim();
+    if (v) box.textContent = [...v][0].toUpperCase();
+    else box.innerHTML = PERSON;
+  };
   function paintMe() {
     const n = PF ? PF.name() : "";
-    $("#meInitial").textContent = initial(n);
+    paintInitial($("#meInitial"), n);
     $("#profileBtn").classList.toggle("set", !!n);
     $("#profileBtn").title = n ? `${n}: your profile` : "Your profile";
     $("#homeKicker").textContent = n ? `Hi, ${n}` : "Pick a game";
@@ -2638,7 +2789,7 @@
     const dlg = $("#profileDlg");
     const inp = $("#profName");
     inp.value = PF ? PF.name() : "";
-    $("#profAv").textContent = initial(inp.value);
+    paintInitial($("#profAv"), inp.value);
     const ul = $("#profBests");
     ul.replaceChildren();
     let games = 0, total = 0, bests = 0;
@@ -2665,7 +2816,61 @@
     dlg.showModal();
     if (!inp.value) setTimeout(() => inp.focus(), 50);
   }
-  $("#profName").addEventListener("input", (e) => ($("#profAv").textContent = initial(e.target.value)));
+  $("#profName").addEventListener("input", (e) => paintInitial($("#profAv"), e.target.value));
+
+  // =====================================================================
+  // Settings: mute every game (the same switch the games' speaker buttons use), and Surprise me's games
+  // =====================================================================
+  const SOUND_KEY = "longshot.settings";
+  const soundOn = () => {
+    try {
+      return JSON.parse(localStorage.getItem(SOUND_KEY) || "{}").sound === true;
+    } catch {
+      return false;
+    }
+  };
+  function setSound(on) {
+    try {
+      const o = JSON.parse(localStorage.getItem(SOUND_KEY) || "{}");
+      o.sound = !!on;
+      localStorage.setItem(SOUND_KEY, JSON.stringify(o));
+    } catch {}
+    if (!on && window.KBCSound && window.KBCSound.setOn) window.KBCSound.setOn(false);
+    if (!on && window.speechSynthesis) speechSynthesis.cancel();
+  }
+  function showSettings(focusSurprise) {
+    $("#setMute").checked = !soundOn();
+    drawSurpriseGames();
+    $("#settingsDlg").showModal();
+    if (focusSurprise) $("#setSurprise").scrollIntoView({ block: "nearest" });
+  }
+  function drawSurpriseGames() {
+    const box = $("#setGames");
+    box.replaceChildren();
+    const on = surpriseGames();
+    for (const g of SURPRISE) {
+      const meta = LOBBY_GAMES.find((x) => x[0] === g);
+      const lab = el("label", "set-game" + (on.includes(g) ? " on" : ""));
+      const cb = el("input");
+      cb.type = "checkbox";
+      cb.checked = on.includes(g);
+      cb.addEventListener("change", () => {
+        const next = cb.checked ? [...surpriseGames(), g] : surpriseGames().filter((x) => x !== g);
+        if (!next.length) {
+          cb.checked = true;
+          return toast("Keep at least one game.");
+        }
+        store.set("surpriseGames", SURPRISE.filter((x) => next.includes(x)));
+        drawSurpriseGames();
+      });
+      const ic = el("i", null, meta ? meta[1] : "");
+      if (meta) ic.style.setProperty("--lg", meta[4]);
+      lab.append(cb, ic, el("span", null, GAME_NAME[g]));
+      box.append(lab);
+    }
+  }
+  $("#setMute").addEventListener("change", (e) => setSound(!e.target.checked));
+  $("#surpriseSet").addEventListener("click", () => showSettings(true));
   $("#profileDlg").addEventListener("close", () => {
     if (!PF) return;
     PF.setName($("#profName").value);
@@ -3041,11 +3246,18 @@
 
   // Surprise me: one question from a random game, in that game's own screen, then the next
   const SURPRISE = ["maple", "lifle", "warpath", "kbc", "cricketle", "footble"];
+  // the games picked in Settings (all of them until you choose)
+  function surpriseGames() {
+    const l = store.get("surpriseGames", null);
+    const ok = Array.isArray(l) ? l.filter((g) => SURPRISE.includes(g)) : [];
+    return ok.length ? ok : SURPRISE.slice();
+  }
   let lastSurprise = null;
   function surprise(n) {
     const ok = (g) =>
       g === "maple" || g === "lifle" || (g === "warpath" && window.WarpathUI) || (g === "kbc" && window.KBC) || (window.SportsQuiz && window.SportsQuiz.games[g]);
-    const pool = SURPRISE.filter((g) => g !== lastSurprise && ok(g));
+    const mine = surpriseGames().filter(ok);
+    const pool = mine.length > 1 ? mine.filter((g) => g !== lastSurprise) : mine.length ? mine : SURPRISE.filter(ok);
     const g = pool[Math.floor(Math.random() * pool.length)];
     lastSurprise = g;
     const s = {

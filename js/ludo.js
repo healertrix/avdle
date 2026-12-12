@@ -1,6 +1,10 @@
-// Ludo: the classic board for 4 colours on one device, played with one die (as in Ludo King).
-// Any colour can be a person or the computer, so 1 to 4 people can play and the computer fills the
-// empty seats. Each colour has its own corner panel; the die sits in the panel of whoever's turn it is.
+// Ludo: the classic board for 4 colours, played with one die (as in Ludo King).
+//   - on one device: any colour can be a person or the computer, so 1 to 4 people can play
+//   - with friends: a room of up to 4 phones (made from Play with friends); the server rolls the die and
+//     the computer can play the empty colours
+// The rules are in js/ludo-rules.js (shared with the server). Each colour has its own corner panel; the die
+// sits in the panel of whoever's turn it is. Every roll and move is an event the screen animates, the same
+// way for both kinds of game.
 // Rules (the usual ones):
 //   - roll a 6 to bring a token out onto your start square
 //   - a 6 gives another roll; three 6s in a row and your turn ends
@@ -11,7 +15,8 @@
 (() => {
   "use strict";
   const root = document.getElementById("ludo");
-  if (!root) return;
+  const LR = window.LudoRules;
+  if (!root || !LR) return;
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -45,10 +50,9 @@
   ];
   // finished tokens gather in their colour's triangle in the middle
   const FINISH = [[7.5, 6.6], [6.6, 7.5], [7.5, 8.4], [8.4, 7.5]];
-  const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
   const STARS = new Set([8, 21, 34, 47]);
-  const LAST = 56; // progress: -1 yard, 0..50 round the board, 51..55 home column, 56 home
-  const absOf = (ci, p) => (COLORS[ci].start + p) % 52;
+  const LAST = LR.LAST; // progress: -1 yard, 0..50 round the board, 51..55 home column, 56 home
+  const absOf = LR.absOf;
   // centre of a token's square, in board squares (0..15)
   function spot(ci, p, k) {
     if (p < 0) return COLORS[ci].base[k];
@@ -77,6 +81,7 @@
   root.innerHTML = `
     <header class="lu-top">
       <span class="lu-brand"><i class="lu-logo"><b></b><b></b><b></b><b></b></i>Ludo</span>
+      <span class="lu-meta" data-meta></span>
       <span class="lu-turn" data-turn></span>
       <button class="lu-x" type="button" data-help aria-label="How to play">?</button>
       <button class="lu-x" type="button" data-exit>✕ <span>Exit</span></button>
@@ -158,24 +163,74 @@
     rot = [bx + x, by + y];
     cubeIn.style.transform = `rotateX(${rot[0]}deg) rotateY(${rot[1]}deg)`;
   }
-  cube.addEventListener("click", () => {
-    const cur = G && G.players[G.turn];
-    if (cur && !cur.cpu) roll();
-  });
+  cube.addEventListener("click", () => tapDie());
 
-  // ---------- setup ----------
-  let G = null;
+  // =====================================================================
+  // State: S is the game itself (one device only; online it lives on the server), G is what the screen
+  // shows. Events go through a queue: each is animated, then G becomes the state after it.
+  // =====================================================================
+  let S = null, G = null, pos = null, toks = null;
+  let queue = [], animating = false, timer = 0;
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const ON = { ws: null, code: null, me: null, host: null, players: [], creds: null, leaving: false, cpu: true, sent: false, err: "" };
+  const online = () => !!ON.code;
+  const isHost = () => ON.me != null && ON.me === ON.host;
+  const canOnline = /^https?:$/.test(location.protocol);
+  const myName = () => (window.Profile && window.Profile.name()) || "";
+
+  // whose turn the person holding this screen can play
+  function mine(ci) {
+    const p = G && G.players[ci];
+    if (!p || !p.on || p.cpu) return false;
+    return online() ? p.id === ON.me : true;
+  }
+  const canRoll = () => G && !G.over && !G.rolled && !animating && mine(G.turn) && !(online() && ON.sent);
+
+  function buildTokens() {
+    board.querySelectorAll(".lu-tok").forEach((t) => t.remove());
+    toks = G.players.map((p) =>
+      p.on
+        ? p.tok.map((_, k) => {
+            const t = el("button", "lu-tok c-" + COLORS[p.ci].id);
+            t.type = "button";
+            t.innerHTML = PAWN;
+            t.setAttribute("aria-label", `${COLORS[p.ci].name} token ${k + 1}`);
+            t.addEventListener("click", () => tapToken(p.ci, k));
+            board.append(t);
+            return t;
+          })
+        : null
+    );
+    pos = G.players.map((p) => p.tok.slice());
+  }
+
+  // ---------- setup (one device) ----------
   function showSetup() {
-    G = null;
+    stopLocal();
+    S = G = null;
     board.querySelectorAll(".lu-tok").forEach((t) => t.remove());
     $("[data-turn]").textContent = "";
     root.classList.add("setup");
     COLORS.forEach((_, ci) => panelEl(ci).replaceChildren());
     const seats = store.get("seats", ["you", "cpu", "cpu", "cpu"]);
     const names = store.get("names", ["", "", "", ""]);
-    const me = (window.Profile && window.Profile.name()) || "You";
+    const me = myName() || "You";
     const box = el("div", "lu-modal-box lu-setup");
-    box.append(el("p", "lu-eyebrow", "New game"), el("h2", "lu-h", "Who's playing?"), el("p", "lu-p", "Each colour can be a person or the computer. Turn colours off for a smaller game."));
+    // two ways to play
+    const modes = el("div", "lu-modes");
+    const here = el("button", "lu-mode on");
+    here.type = "button";
+    here.append(el("b", null, "📱 On this device"), el("small", null, "Pass it round, or play the computer"));
+    const friends = el("button", "lu-mode");
+    friends.type = "button";
+    friends.append(el("b", null, "🌐 Play with friends"), el("small", null, canOnline ? "Up to 4 phones in a room" : "Needs the Avdle server"));
+    friends.disabled = !canOnline;
+    friends.addEventListener("click", () => {
+      close(true);
+      if (window.openFriends) window.openFriends("ludo");
+    });
+    modes.append(here, friends);
+    box.append(modes, el("h2", "lu-h", "Who's playing?"), el("p", "lu-p", "Each colour can be a person or the computer. Turn colours off for a smaller game."));
     const list = el("div", "lu-seats");
     const go = el("button", "lu-btn primary");
     go.type = "button";
@@ -204,7 +259,7 @@
         row.append(pawn, seg, name);
         list.append(row);
       });
-      const n = seats.filter((s) => s !== "off").length;
+      const n = seats.filter((x) => x !== "off").length;
       go.disabled = n < 2 || !seats.includes("you");
       go.textContent = n < 2 ? "Pick at least 2 colours" : !seats.includes("you") ? "Add at least one person" : `Start · ${n} players`;
     };
@@ -212,7 +267,7 @@
       store.set("seats", seats);
       store.set("names", names);
       modal.hidden = true;
-      start(seats, names, me);
+      startLocal(seats, names, me);
     });
     box.append(list, go);
     draw();
@@ -222,153 +277,208 @@
 
   const PAWN = `<svg viewBox="0 0 40 52" aria-hidden="true"><ellipse cx="20" cy="48" rx="14" ry="3.5" class="sh"/><path class="body" d="M20 3a9 9 0 0 1 5.6 16c4.4 2.6 7.4 8.6 8.4 16.5.4 3.3 2.5 5 2.5 7.3 0 2.8-7.5 4.7-16.5 4.7S3.5 45.6 3.5 42.8c0-2.3 2.1-4 2.5-7.3 1-7.9 4-13.9 8.4-16.5A9 9 0 0 1 20 3z"/><ellipse class="shine" cx="15.5" cy="10" rx="3.2" ry="4.2"/></svg>`;
 
-  function start(seats, names, me) {
+  function startLocal(seats, names, me) {
     root.classList.remove("setup");
-    G = {
-      players: COLORS.map((col, ci) => ({
-        ci,
-        on: seats[ci] !== "off",
-        cpu: seats[ci] === "cpu",
-        name: seats[ci] === "cpu" ? "Computer" : (names[ci] || "").trim() || (ci === 0 ? me : col.name),
-        tok: [-1, -1, -1, -1],
-        place: 0,
-      })),
-      turn: 0,
-      dice: 1,
-      sixes: 0,
-      rolled: false,
-      busy: false,
-      places: 0,
-      over: false,
-      note: "",
-    };
-    G.turn = G.players.findIndex((p) => p.on);
-    board.querySelectorAll(".lu-tok").forEach((t) => t.remove());
-    G.players.forEach((p) => {
-      if (!p.on) return;
-      p.el = p.tok.map((_, k) => {
-        const t = el("button", "lu-tok c-" + COLORS[p.ci].id);
-        t.type = "button";
-        t.innerHTML = PAWN;
-        t.setAttribute("aria-label", `${COLORS[p.ci].name} token ${k + 1}`);
-        t.addEventListener("click", () => pickToken(p.ci, k));
-        board.append(t);
-        return t;
-      });
-    });
+    S = LR.create(COLORS.map((col, ci) => ({ on: seats[ci] !== "off", cpu: seats[ci] === "cpu", name: seats[ci] === "cpu" ? "Computer" : (names[ci] || "").trim() || (ci === 0 ? me : col.name) })));
+    G = clone(S);
+    buildTokens();
     place();
     showFace(1, false);
-    nextTurn();
+    drawPanels();
+    localNext(null);
+  }
+  function stopLocal() {
+    clearTimeout(timer);
+    queue = [];
+  }
+  // the computer and the one-choice moves, on one device
+  function localNext(ev) {
+    clearTimeout(timer);
+    if (!S || online()) return;
+    if (S.over) return void (timer = setTimeout(showEnd, 700));
+    const cur = S.players[S.turn];
+    const pause = ev && ev.kind === "roll" && (ev.three || ev.none) ? 1000 : 0;
+    if (cur.cpu) {
+      timer = setTimeout(() => {
+        if (!S || S.over) return;
+        if (!S.rolled) localRoll();
+        else {
+          const only = LR.onlyChoice(S);
+          localMove(only != null ? only : LR.cpuPick(S));
+        }
+      }, pause + (S.rolled ? 420 : 700));
+    } else if (S.rolled) {
+      const only = LR.onlyChoice(S);
+      if (only != null) timer = setTimeout(() => localMove(only), 300);
+    }
+  }
+  function localRoll() {
+    const ev = LR.roll(S, 1 + Math.floor(Math.random() * 6));
+    play(ev, clone(S));
+  }
+  function localMove(k) {
+    const ev = LR.move(S, k);
+    if (ev) play(ev, clone(S));
+  }
+
+  // ---------- the event queue ----------
+  function play(ev, st) {
+    queue.push([ev, st]);
+    pump();
+  }
+  async function pump() {
+    if (animating) return;
+    animating = true;
+    let last = null;
+    while (queue.length) {
+      const [ev, st] = queue.shift();
+      try {
+        await animate(ev);
+      } catch (e) {
+        console.warn(e);
+      }
+      if (!st) break;
+      G = st;
+      if (!toks || !pos) buildTokens();
+      pos = G.players.map((p) => p.tok.slice());
+      place();
+      highlight();
+      last = ev;
+      drawPanels();
+    }
+    animating = false;
+    drawPanels();
+    highlight();
+    if (online()) {
+      if (G && G.over) setTimeout(showEnd, 900);
+    } else localNext(last);
+  }
+  async function animate(ev) {
+    if (!ev || !G) return;
+    if (ev.kind === "roll") {
+      cube.classList.remove("ready");
+      cube.classList.add("rolling");
+      showFace(ev.d, !reduced());
+      await wait(reduced() ? 120 : 720);
+      cube.classList.remove("rolling");
+      if (ev.three || ev.none) {
+        G.note = ev.three ? `Three 6s in a row: ${G.players[ev.ci].name}'s turn is over.` : `No move for ${G.players[ev.ci].name} this time.`;
+        drawPanels();
+      }
+      return;
+    }
+    if (ev.kind !== "move") return;
+    const t = toks[ev.ci] && toks[ev.ci][ev.k];
+    if (!t) return;
+    highlight([]);
+    const step = reduced() ? 40 : 190;
+    if (ev.from < 0) {
+      pos[ev.ci][ev.k] = 0;
+      place();
+      await hop(t, step + 60);
+    } else {
+      for (let p = ev.from + 1; p <= ev.to; p++) {
+        pos[ev.ci][ev.k] = p;
+        place();
+        await hop(t, step);
+      }
+    }
+    t.classList.add("land");
+    setTimeout(() => t.classList.remove("land"), 300);
+    for (const h of ev.hits) await sendHome(h.ci, h.k, h.from);
+    if (ev.home) {
+      t.classList.add("cheer");
+      setTimeout(() => t.classList.remove("cheer"), 900);
+      await wait(reduced() ? 0 : 400);
+    }
   }
 
   // ---------- drawing ----------
   function place(only) {
+    if (!G || !pos) return;
     // tokens sharing a square stand side by side, a little smaller
     const groups = {};
-    G.players.forEach((p) => p.on && p.tok.forEach((pos, k) => {
-      const [r, c] = spot(p.ci, pos, k);
-      const key = pos < 0 ? `y${p.ci}${k}` : pos === LAST ? `f${p.ci}` : `${r},${c}`;
+    G.players.forEach((p) => p.on && toks[p.ci] && pos[p.ci].forEach((at, k) => {
+      const [r, c] = spot(p.ci, at, k);
+      const key = at < 0 ? `y${p.ci}${k}` : at === LAST ? `f${p.ci}` : `${r},${c}`;
       (groups[key] = groups[key] || []).push([p, k, r, c]);
     }));
     for (const g of Object.values(groups)) {
       const n = g.length;
       g.forEach(([p, k, r, c], j) => {
-        if (only && only !== p.el[k]) return;
-        const t = p.el[k];
+        const t = toks[p.ci][k];
+        if (only && only !== t) return;
         const off = n > 1 ? (j - (n - 1) / 2) * (n > 2 ? 0.26 : 0.32) : 0;
         t.style.left = `${((c + off) / 15) * 100}%`;
         t.style.top = `${((r - (n > 1 ? Math.abs(off) * 0.25 : 0)) / 15) * 100}%`;
         t.style.setProperty("--s", n > 1 ? (n > 2 ? 0.66 : 0.78) : 1);
         t.style.zIndex = String(Math.round(r * 10) + j + 10);
-        t.classList.toggle("home", p.tok[k] === LAST);
+        t.classList.toggle("home", pos[p.ci][k] === LAST);
       });
     }
   }
   function drawPanels() {
+    if (!G) return;
     COLORS.forEach((col, ci) => {
       const p = G.players[ci];
       const box = panelEl(ci);
-      box.className = "lu-panel c-" + col.id + (p.on ? "" : " off") + (p.on && ci === G.turn && !G.over ? " now" : "") + (p.place ? " done" : "");
+      box.className = "lu-panel c-" + col.id + (p.on ? "" : " off") + (p.on && ci === G.turn && !G.over ? " now" : "") + (p.place ? " done" : "") + (online() && p.id === ON.me ? " me" : "");
       box.replaceChildren();
       if (!p.on) return;
       const av = el("span", "lu-av");
       av.innerHTML = PAWN;
       const who = el("span", "lu-who");
       const homeN = p.tok.filter((x) => x === LAST).length;
-      who.append(el("b", null, p.name), el("small", null, p.place ? (p.place === 1 ? "👑 Winner" : `Finished ${ordinal(p.place)}`) : `${homeN}/4 home${p.cpu ? " · computer" : ""}`));
+      const you = online() && p.id === ON.me ? " (you)" : "";
+      who.append(el("b", null, p.name + you), el("small", null, p.place ? (p.place === 1 ? "👑 Winner" : `Finished ${LR.ordinal(p.place)}`) : `${homeN}/4 home${p.cpu ? " · computer" : ""}`));
       const slot = el("span", "lu-die-slot");
       if (ci === G.turn && !G.over) {
         slot.append(cube);
-        cube.classList.toggle("ready", !p.cpu && !G.rolled && !G.busy);
-        cube.disabled = p.cpu || G.rolled || G.busy;
+        cube.classList.toggle("ready", canRoll());
+        cube.disabled = !canRoll();
       }
-      // the corner on the board's side holds the die
       if (ci === 1 || ci === 2) box.append(slot, who, av);
       else box.append(av, who, slot);
     });
     const cur = G.players[G.turn];
     const t = $("[data-turn]");
-    t.textContent = G.over ? "Game over" : G.note || (cur.cpu ? `${cur.name} (${COLORS[cur.ci].name}) is thinking…` : G.rolled ? (movable(G.turn).length > 1 ? "Tap a glowing token" : "") : `${cur.name}: tap the die`);
+    const many = G.rolled && LR.movable(G, G.turn).length > 1;
+    let text;
+    if (G.over) text = "Game over";
+    else if (G.note) text = G.note;
+    else if (mine(G.turn)) text = G.rolled ? (many ? "Tap a glowing token" : "") : online() ? "Your turn: tap the die" : `${cur.name}: tap the die`;
+    else text = cur.cpu ? `${cur.name} (${COLORS[cur.ci].name}) is thinking…` : `${cur.name}'s turn…`;
+    t.textContent = text;
     t.className = "lu-turn c-" + COLORS[cur.ci].id;
-  }
-  const ordinal = (n) => `${n}${["", "st", "nd", "rd"][n] || "th"}`;
-
-  // ---------- moves ----------
-  function targetOf(ci, k, d) {
-    const p = G.players[ci].tok[k];
-    if (p === LAST) return null;
-    if (p < 0) return d === 6 ? 0 : null;
-    return p + d <= LAST ? p + d : null;
-  }
-  const movable = (ci) => [0, 1, 2, 3].filter((k) => targetOf(ci, k, G.dice) != null);
-
-  async function roll() {
-    if (!G || G.busy || G.rolled || G.over) return;
-    G.busy = true;
-    G.note = "";
-    cube.classList.remove("ready");
-    cube.disabled = true;
-    G.dice = 1 + Math.floor(Math.random() * 6);
-    cube.classList.add("rolling");
-    showFace(G.dice, !reduced());
-    await wait(reduced() ? 120 : 720);
-    cube.classList.remove("rolling");
-    G.rolled = true;
-    G.busy = false;
-    const cur = G.players[G.turn];
-    G.sixes = G.dice === 6 ? G.sixes + 1 : 0;
-    if (G.sixes === 3) {
-      G.note = `Three 6s in a row: ${cur.name}'s turn is over.`;
-      drawPanels();
-      await wait(1100);
-      return endTurn(false);
-    }
-    const ms = movable(G.turn);
-    highlight(ms);
-    drawPanels();
-    if (!ms.length) {
-      G.note = cur.cpu ? "" : "No move this time.";
-      drawPanels();
-      await wait(cur.cpu ? 600 : 900);
-      return endTurn(G.dice === 6);
-    }
-    if (cur.cpu) {
-      await wait(420);
-      return move(G.turn, cpuPick(G.turn, ms));
-    }
-    // only one choice (or all the same): move it
-    if (ms.length === 1 || new Set(ms.map((k) => G.players[G.turn].tok[k])).size === 1) {
-      await wait(300);
-      return move(G.turn, ms[0]);
-    }
+    if (online()) $("[data-meta]").textContent = `Room ${ON.code}`;
   }
   function highlight(ms) {
-    G.players.forEach((p) => p.on && p.el.forEach((t, k) => t.classList.toggle("can", p.ci === G.turn && ms.includes(k) && !p.cpu)));
+    if (!G || !toks) return;
+    const can = ms || (G.rolled && !animating && mine(G.turn) && !(online() && ON.sent) ? LR.movable(G, G.turn) : []);
+    G.players.forEach((p) => p.on && toks[p.ci] && toks[p.ci].forEach((t, k) => t.classList.toggle("can", p.ci === G.turn && can.includes(k))));
   }
-  function pickToken(ci, k) {
-    if (!G || G.busy || !G.rolled || ci !== G.turn || G.players[ci].cpu) return;
-    if (!movable(ci).includes(k)) return;
-    move(ci, k);
+
+  // ---------- what a tap does ----------
+  function tapDie() {
+    if (!canRoll()) return;
+    if (online()) {
+      ON.sent = true;
+      cube.classList.remove("ready");
+      return send({ t: "lroll" });
+    }
+    localRoll();
+  }
+  function tapToken(ci, k) {
+    if (!G || animating || !G.rolled || ci !== G.turn || !mine(ci)) return;
+    if (!LR.movable(G, ci).includes(k)) return;
+    if (online()) {
+      if (ON.sent) return;
+      ON.sent = true;
+      highlight([]);
+      return send({ t: "lmove", k });
+    }
+    clearTimeout(timer);
+    localMove(k);
   }
   // one hop: the token rises, glides to the next square and lands
   async function hop(t, ms) {
@@ -378,144 +488,169 @@
     t.classList.add("hop");
     await wait(ms);
   }
-  async function move(ci, k) {
-    G.busy = true;
-    highlight([]);
-    drawPanels();
-    const p = G.players[ci];
-    const t = p.el[k];
-    const to = targetOf(ci, k, G.dice);
-    const step = reduced() ? 40 : 190;
-    if (p.tok[k] < 0) {
-      p.tok[k] = 0;
-      place();
-      await hop(t, step + 60);
-    } else {
-      while (p.tok[k] < to) {
-        p.tok[k]++;
-        place();
-        await hop(t, step);
-      }
-    }
-    t.classList.add("land");
-    setTimeout(() => t.classList.remove("land"), 300);
-    let again = G.dice === 6;
-    // knock out anyone standing there
-    if (to <= 50 && !SAFE.has(absOf(ci, to))) {
-      const a = absOf(ci, to);
-      for (const o of G.players) {
-        if (!o.on || o.ci === ci) continue;
-        for (let j = 0; j < 4; j++) {
-          const q = o.tok[j];
-          if (q >= 0 && q <= 50 && absOf(o.ci, q) === a) {
-            again = true;
-            G.note = `${p.name} knocked out ${o.name}'s token!`;
-            await sendHome(o, j);
-          }
-        }
-      }
-    }
-    if (to === LAST) {
-      again = true;
-      t.classList.add("cheer");
-      setTimeout(() => t.classList.remove("cheer"), 900);
-      G.note = `${p.name} got a token home!`;
-      if (p.tok.every((x) => x === LAST)) {
-        p.place = ++G.places;
-        G.note = p.place === 1 ? `${p.name} wins! 👑` : `${p.name} finishes ${ordinal(p.place)}.`;
-        again = false;
-        const left = G.players.filter((x) => x.on && !x.place);
-        if (left.length <= 1) {
-          if (left[0]) left[0].place = ++G.places;
-          G.over = true;
-          G.busy = false;
-          drawPanels();
-          await wait(700);
-          return showEnd();
-        }
-      }
-    }
-    G.busy = false;
-    endTurn(again);
-  }
   // a knocked-out token slides back the way it came, fast, then drops into its yard
-  async function sendHome(o, j) {
-    const t = o.el[j];
+  async function sendHome(ci, k, from) {
+    const t = toks[ci] && toks[ci][k];
+    if (!t) return;
     t.classList.add("hit");
     const fast = reduced() ? 0 : 28;
-    while (fast && o.tok[j] > 0) {
-      o.tok[j]--;
+    pos[ci][k] = from;
+    while (fast && pos[ci][k] > 0) {
+      pos[ci][k]--;
       place(t);
       await wait(fast);
     }
-    o.tok[j] = -1;
+    pos[ci][k] = -1;
     place();
     await wait(260);
     t.classList.remove("hit");
   }
-  async function endTurn(again) {
-    if (!G || G.over) return;
-    G.rolled = false;
-    if (!again || G.players[G.turn].place) {
-      G.sixes = 0;
-      let n = G.turn;
-      do n = (n + 1) % 4;
-      while (!G.players[n].on || G.players[n].place);
-      G.turn = n;
-    }
-    nextTurn();
-  }
-  async function nextTurn() {
-    if (!G || G.over) return;
-    drawPanels();
-    const cur = G.players[G.turn];
-    if (cur.cpu) {
-      await wait(700);
-      if (G && !G.over && G.players[G.turn] === cur && !G.rolled) roll();
-    }
-  }
 
-  // ---------- the computer ----------
-  // a decent player: get home, knock out, get out of the yard, stay safe, push the leader
-  function danger(ci, p) {
-    if (p < 0 || p > 50) return false;
-    const a = absOf(ci, p);
-    if (SAFE.has(a)) return false;
-    for (const o of G.players) {
-      if (!o.on || o.ci === ci) continue;
-      for (const q of o.tok) {
-        if (q < 0 || q > 50) continue;
-        const gap = (a - absOf(o.ci, q) + 52) % 52;
-        if (gap >= 1 && gap <= 6 && q + gap <= 50) return true;
-      }
+  // =====================================================================
+  // Online: a room of up to 4 (made from Play with friends, or joined with a code)
+  // =====================================================================
+  function connect(first) {
+    if (ON.ws) {
+      try {
+        ON.ws.close();
+      } catch {}
     }
-    return false;
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws-kbc`);
+    ON.ws = ws;
+    ON.leaving = false;
+    ws.onopen = () => first && first();
+    ws.onmessage = (e) => {
+      let m;
+      try {
+        m = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      onMsg(m);
+    };
+    ws.onclose = () => {
+      if (ON.ws === ws) ON.ws = null;
+      if (!ON.leaving && ON.creds && !root.hidden) setTimeout(() => !ON.ws && ON.creds && connect(() => send({ t: "rejoin", code: ON.creds.code, token: ON.creds.token })), 1500);
+    };
   }
-  function cpuPick(ci, ms) {
-    let best = ms[0], bestScore = -Infinity;
-    for (const k of ms) {
-      const from = G.players[ci].tok[k];
-      const to = targetOf(ci, k, G.dice);
-      let s = to / 10;
-      if (to === LAST) s += 100;
-      if (from < 0) s += 60;
-      if (to > 50 && from <= 50) s += 30;
-      if (to <= 50) {
-        const a = absOf(ci, to);
-        if (SAFE.has(a)) s += 20;
-        else for (const o of G.players) if (o.on && o.ci !== ci && o.tok.some((q) => q >= 0 && q <= 50 && absOf(o.ci, q) === a)) s += 80;
+  const send = (m) => ON.ws && ON.ws.readyState === 1 && ON.ws.send(JSON.stringify(m));
+  function onMsg(m) {
+    if (m.t === "error") {
+      ON.sent = false;
+      ON.err = m.msg;
+      if (!ON.code) {
+        ON.creds = null;
+        return roomError(m.msg);
       }
-      if (danger(ci, from) && !danger(ci, to)) s += 40;
-      if (danger(ci, to)) s -= 45;
-      s += Math.random() * 3;
-      if (s > bestScore) (bestScore = s), (best = k);
+      const e = modal.querySelector(".lu-err");
+      if (e) e.textContent = m.msg;
+      return drawPanels();
     }
-    return best;
+    if (m.t === "joined") {
+      Object.assign(ON, { code: m.code, me: m.id, host: m.host, players: m.players || [], creds: { code: m.code, token: m.token } });
+      const ph = window.PartyHook;
+      if (ph && ph.g === "ludo" && ph.onCode) ph.onCode(m.code);
+      return;
+    }
+    if (m.t === "players") {
+      ON.players = m.players || [];
+      ON.host = m.host;
+      if (!G) roomLobby();
+      else drawPanels();
+      return;
+    }
+    if (m.t === "lstate") {
+      ON.sent = false;
+      if (!m.st) {
+        // back to the room
+        stopLocal();
+        G = null;
+        toks = pos = null;
+        board.querySelectorAll(".lu-tok").forEach((t) => t.remove());
+        return roomLobby();
+      }
+      if (!m.ev || m.ev.kind === "start" || !G) {
+        queue = [];
+        modal.hidden = true;
+        root.classList.remove("setup");
+        G = m.st;
+        buildTokens();
+        place();
+        drawPanels();
+        highlight();
+        if (G.over) showEnd();
+        return;
+      }
+      play(m.ev, m.st);
+    }
+  }
+  function roomError(msg) {
+    const box = el("div", "lu-modal-box");
+    box.append(el("h2", "lu-h", "Couldn't open the room"), el("p", "lu-p", msg));
+    const row = el("div", "lu-row");
+    const back = el("button", "lu-btn", "Back");
+    back.type = "button";
+    back.addEventListener("click", () => close(true));
+    row.append(back);
+    box.append(row);
+    modal.replaceChildren(box);
+    modal.hidden = false;
+  }
+  // the room before a game: who's in and which colour they'll get
+  function roomLobby() {
+    if (!online() || G) return;
+    root.classList.add("setup");
+    COLORS.forEach((_, ci) => panelEl(ci).replaceChildren());
+    $("[data-turn]").textContent = "";
+    $("[data-meta]").textContent = `Room ${ON.code}`;
+    const here = ON.players.filter((p) => p.online).slice(0, 4);
+    const cols = LR.colourSeats(here.length);
+    const box = el("div", "lu-modal-box lu-setup");
+    box.append(el("p", "lu-eyebrow", `Room ${ON.code} · ${ON.players.length} of 4`), el("h2", "lu-h", "Ludo with friends"));
+    const list = el("div", "lu-seats");
+    here.forEach((p, i) => {
+      const row = el("div", "lu-seat lu-seat-online c-" + COLORS[cols[i]].id);
+      const pawn = el("span", "lu-seat-pawn");
+      pawn.innerHTML = PAWN;
+      row.append(pawn, el("b", null, `${p.name}${p.id === ON.me ? " (you)" : ""}${p.id === ON.host ? " · host" : ""}`), el("small", null, COLORS[cols[i]].name));
+      list.append(row);
+    });
+    box.append(list);
+    const err = el("p", "lu-err", ON.err || "");
+    ON.err = "";
+    const row = el("div", "lu-row");
+    const leave = el("button", "lu-btn", "Leave");
+    leave.type = "button";
+    leave.addEventListener("click", () => close(true));
+    row.append(leave);
+    if (isHost()) {
+      const cpu = !!ON.cpu;
+      box.append(el("p", "lu-p", cpu ? "The computer plays any empty colours." : "Only the people here play."));
+      const go = el("button", "lu-btn primary", here.length < 2 && !cpu ? "Waiting for a friend…" : `Start · ${here.length} ${here.length === 1 ? "person" : "people"}`);
+      go.type = "button";
+      go.disabled = here.length < 2 && !cpu;
+      const start = () => send({ t: "lstart", cpu });
+      go.addEventListener("click", start);
+      row.append(go);
+      if (window.Party) window.Party.autoStart("ludo", here.length, start, cpu ? 1 : 2);
+    } else box.append(el("p", "lu-p", "Waiting for the host to start…"));
+    box.append(err, row);
+    modal.replaceChildren(box);
+    modal.hidden = false;
+  }
+  function leaveRoom() {
+    if (!ON.code && !ON.ws) return;
+    ON.leaving = true;
+    send({ t: "leave" });
+    const ws = ON.ws;
+    setTimeout(() => ws && ws.close(), 100);
+    Object.assign(ON, { ws: null, code: null, me: null, host: null, players: [], creds: null, sent: false });
   }
 
   // ---------- end, help ----------
   function showEnd() {
-    const order = G.players.filter((p) => p.on).sort((a, b) => a.place - b.place);
+    if (!G) return;
+    const order = G.players.filter((p) => p.on).sort((a, b) => (a.place || 9) - (b.place || 9));
     const box = el("div", "lu-modal-box lu-endbox");
     const crown = el("div", "lu-crown c-" + COLORS[order[0].ci].id);
     crown.innerHTML = PAWN;
@@ -523,20 +658,32 @@
     const ol = el("ol", "lu-end");
     for (const p of order) {
       const li = el("li", "c-" + COLORS[p.ci].id);
-      li.append(el("i", "lu-dot"), el("span", null, `${p.name}${p.cpu ? " (computer)" : ""}`), el("b", null, ordinal(p.place)));
+      li.append(el("i", "lu-dot"), el("span", null, `${p.name}${p.cpu ? " (computer)" : ""}`), el("b", null, p.place ? LR.ordinal(p.place) : "–"));
       ol.append(li);
     }
     const row = el("div", "lu-row");
-    const home = el("button", "lu-btn", "Back to Avdle");
+    const home = el("button", "lu-btn", online() ? "Leave" : "Back to Avdle");
     home.type = "button";
     home.addEventListener("click", () => close(true));
-    const again = el("button", "lu-btn primary", "Play again");
-    again.type = "button";
-    again.addEventListener("click", showSetup);
-    row.append(home, again);
+    row.append(home);
+    if (!online()) {
+      const again = el("button", "lu-btn primary", "Play again");
+      again.type = "button";
+      again.addEventListener("click", showSetup);
+      row.append(again);
+    } else if (isHost()) {
+      const again = el("button", "lu-btn primary", "Play again");
+      again.type = "button";
+      again.addEventListener("click", () => send({ t: "lstart", cpu: !!ON.cpu }));
+      row.append(again);
+    } else box.append(el("p", "lu-p", "The host can start another game."));
     box.append(ol, row);
     modal.replaceChildren(box);
     modal.hidden = false;
+    // a friends room keeps score: first place scores most
+    const ph = window.PartyHook;
+    const me = online() && G.players.find((p) => p.id === ON.me);
+    if (ph && ph.g === "ludo" && ph.onDone && me) ph.onDone({ value: 5 - (me.place || 4), label: LR.ordinal(me.place || 4) });
   }
   let helpPrev = null;
   function help() {
@@ -556,6 +703,7 @@
       "Land on another colour's token to send it back to its yard, and roll again. Tokens on a ★ or a start square are safe.",
       "Go once round the board, then up your own coloured column. You need the exact number to get home.",
       "Getting a token home earns another roll. First with all four home wins; the rest play on for places.",
+      "With friends: everyone plays on their own phone (up to 4). If someone goes quiet for 30 seconds, the computer moves for them.",
     ].forEach((t) => ul.append(el("li", null, t)));
     const ok = el("button", "lu-btn primary", "Got it");
     ok.type = "button";
@@ -571,7 +719,7 @@
     return new Promise((res) => {
       const prev = { nodes: [...modal.childNodes], hidden: modal.hidden };
       const box = el("div", "lu-modal-box");
-      box.append(el("h2", "lu-h", "Leave this game?"), el("p", "lu-p", "This game of Ludo will be lost."));
+      box.append(el("h2", "lu-h", online() ? "Leave the room?" : "Leave this game?"), el("p", "lu-p", online() ? "The computer will play your colour." : "This game of Ludo will be lost."));
       const row = el("div", "lu-row");
       const done = (v) => {
         modal.replaceChildren(...prev.nodes);
@@ -597,12 +745,36 @@
     root.hidden = false;
     document.body.classList.add("lu-open");
     helpPrev = null;
+    if (online()) return G ? drawPanels() : roomLobby();
+    $("[data-meta]").textContent = "";
     if (!G || G.over) showSetup();
     else drawPanels();
   }
+  // a room from Play with friends: make it (code null) or join it
+  function openRoom(code, opts = {}) {
+    if (online()) leaveRoom();
+    stopLocal();
+    S = G = null;
+    toks = pos = null;
+    board.querySelectorAll(".lu-tok").forEach((t) => t.remove());
+    ON.cpu = opts.cpu !== false;
+    root.hidden = false;
+    document.body.classList.add("lu-open");
+    root.classList.add("setup");
+    const box = el("div", "lu-modal-box");
+    box.append(el("p", "lu-p", code ? "Joining the room…" : "Making the room…"), el("p", "lu-err"));
+    modal.replaceChildren(box);
+    modal.hidden = false;
+    const name = myName() || "Player";
+    connect(() => send(code ? { t: "join", code, game: "ludo", name } : { t: "create", kind: "party", game: "ludo", name }));
+  }
   async function close(force) {
-    if (!force && G && !G.over && G.players.some((p) => p.tok.some((x) => x >= 0)) && !(await askLeave())) return;
-    G = null;
+    const playing = online() ? G && !G.over : G && !G.over && G.players.some((p) => p.tok.some((x) => x >= 0));
+    if (!force && playing && !(await askLeave())) return;
+    stopLocal();
+    if (online()) leaveRoom();
+    S = G = null;
+    toks = pos = null;
     modal.hidden = true;
     root.hidden = true;
     document.body.classList.remove("lu-open");
@@ -611,9 +783,9 @@
   document.addEventListener("keydown", (e) => {
     if (root.hidden) return;
     if (e.key === "Escape") return close(false);
-    if ((e.key === " " || e.key === "Enter") && G && !G.rolled && !G.busy && !G.players[G.turn].cpu && modal.hidden) {
+    if ((e.key === " " || e.key === "Enter") && canRoll() && modal.hidden) {
       e.preventDefault();
-      roll();
+      tapDie();
     }
   });
   for (const b of document.querySelectorAll("[data-ludo]"))
@@ -621,5 +793,5 @@
       b.closest("dialog")?.close();
       open();
     });
-  window.Ludo = { open, close };
+  window.Ludo = { open, openRoom, close };
 })();

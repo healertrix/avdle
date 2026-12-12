@@ -1,16 +1,18 @@
 // Imposter: everyone gets the same secret word, except the imposter(s), whose card says
-// "You're the imposter" (plus the category, if hints are on: the usual rule is that only the imposter
-// gets the hint, and it's the category, never the word). Go round giving one-word clues, then vote.
+// "You're the imposter" (plus a hint word close to the secret, if hints are on: only the imposter gets
+// the hint, never the word). Go round giving one-word clues, then vote.
 // The end of a round just shows the word and who the imposter was.
 // Two ways to play:
 //   - one phone, passed round the group
-//   - everyone on their own phone, in a room (the room server picks the word and the imposters and
-//     sends each phone only its own card; votes are cast on each phone)
+//   - everyone on their own phone, in a room made from Play with friends (the room server picks the word
+//     and the imposters and sends each phone only its own card; votes are cast on each phone)
 (() => {
   "use strict";
   const root = document.getElementById("imposter");
   const WORDS = window.IMPOSTER_WORDS;
+  const HINTS = window.IMPOSTER_HINTS || {};
   if (!root || !WORDS) return;
+  const hintOf = (word, cat) => HINTS[word] || (WORDS[cat] ? WORDS[cat].label : "");
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -79,7 +81,13 @@
   let helpOpen = null;
 
   // ---------- shared settings: imposters, categories, hint, talk time ----------
-  const SET = () => ({ imposters: 1, cats: ["indians", "bollywood", "food", "movies"], hint: true, time: 120, ...store.get("settings", {}) });
+  // imposters: 0 = auto (one, two from 6 players, three from 10)
+  const SET = () => {
+    const s = { imposters: 0, cats: ["indians", "bollywood", "food", "movies"], hint: true, time: 120, ...store.get("settings", {}) };
+    if (s.imposters === 1) s.imposters = 0;
+    return s;
+  };
+  const autoImps = (n) => (n >= 10 ? 3 : n >= 6 ? 2 : 1);
   function seg(opts, value, onPick) {
     const r = el("div", "im-seg");
     for (const [v, label, note] of opts) {
@@ -95,9 +103,10 @@
   function settingsUI(set, players, onChange) {
     const box = el("div", "im-settings");
     const max = Math.max(1, Math.min(3, Math.floor((players - 1) / 2)));
-    if (set.imposters > max) set.imposters = max;
+    if (set.imposters > max) set.imposters = 0;
+    // one imposter is the usual game, so it's just "Auto"; 2 and 3 only show when there are enough players
     const f1 = el("div", "im-field");
-    f1.append(el("p", "im-label", "Imposters"), seg([1, 2, 3].filter((n) => n <= max).map((n) => [n, String(n)]), set.imposters, (v) => onChange({ ...set, imposters: v })));
+    if (max >= 2) f1.append(el("p", "im-label", "Imposters"), seg([[0, "Auto", `${autoImps(players)} for ${players} players`], ...[2, 3].filter((n) => n <= max).map((n) => [n, String(n)])], set.imposters, (v) => onChange({ ...set, imposters: v })));
     const f2 = el("div", "im-field");
     const chips = el("div", "im-chips");
     for (const [k, c] of Object.entries(WORDS)) {
@@ -114,7 +123,7 @@
     lab.append(`Categories · ${set.cats.length} of ${Object.keys(WORDS).length}`, all);
     f2.append(lab, chips);
     const f3 = el("div", "im-field");
-    f3.append(el("p", "im-label", "Hint for the imposter"), seg([[true, "Show the category", "e.g. Food"], [false, "No hint", "Harder for the imposter"]], set.hint, (v) => onChange({ ...set, hint: v })));
+    f3.append(el("p", "im-label", "Hint for the imposter"), seg([[true, "Hint word", "e.g. Biryani → Rice"], [false, "No hint", "Harder for the imposter"]], set.hint, (v) => onChange({ ...set, hint: v })));
     box.append(f1, f2, f3);
     return box;
   }
@@ -132,9 +141,12 @@
     a.addEventListener("click", localSetup);
     const b = el("button", "im-mode");
     b.type = "button";
-    b.append(el("i", null, "🌐"), el("b", null, "Everyone on their own phone"), el("small", null, canOnline ? "Make a room and share the code." : "Needs the Avdle server."));
+    b.append(el("i", null, "🌐"), el("b", null, "Play with friends"), el("small", null, canOnline ? "Everyone on their own phone: make a room and share the code." : "Needs the Avdle server."));
     b.disabled = !canOnline;
-    b.addEventListener("click", () => onlineEntry());
+    b.addEventListener("click", () => {
+      close();
+      if (window.openFriends) window.openFriends("imposter");
+    });
     const modes = el("div", "im-modes");
     modes.append(a, b);
     card.append(hero, modes);
@@ -209,7 +221,7 @@
     if (!pool.length) pool = WORDS[cat].words;
     const word = pool[Math.floor(Math.random() * pool.length)];
     L.used.add(word);
-    const n = Math.max(1, Math.min(L.set.imposters, Math.floor((L.players.length - 1) / 2)));
+    const n = Math.max(1, Math.min(L.set.imposters || autoImps(L.players.length), Math.floor((L.players.length - 1) / 2)));
     R = { cat, word, imp: new Set(shuffle(L.players.map((_, i) => i)).slice(0, n)), k: 0, starter: Math.floor(Math.random() * L.players.length) };
     meta(`Round ${L.round}`);
     passTo();
@@ -222,24 +234,26 @@
     card.append(button(`I'm ${name}, show my card`, "primary big", () => localCard(name)));
     setStage(card);
   }
-  // the card: the word, or "you're the imposter"
-  function cardFace(imposter, word, cat, n) {
+  // the card: the word, or "you're the imposter" with a hint word
+  function cardFace(imposter, word, hint, n) {
     const f = el("div", "im-secret" + (imposter ? " imp" : ""));
     if (imposter) {
       f.append(el("span", "im-secret-ico", "🤫"), el("p", "im-word", "You're the imposter"));
-      if (cat) f.append(el("p", "im-cat", `Hint: ${cat.icon} ${cat.label}`));
-      else f.append(el("p", "im-cat", "No hint this round"));
+      if (hint) {
+        const h = el("p", "im-cat");
+        h.append("Your hint: ", el("b", null, hint));
+        f.append(h);
+      } else f.append(el("p", "im-cat", "No hint this round"));
       f.append(el("p", "im-p", n > 1 ? `There are ${n} imposters. Blend in: listen first, then give a clue that fits.` : "Blend in: listen to the others, then give a clue that fits."));
     } else {
-      f.append(el("p", "im-eyebrow", `${cat.icon} ${cat.label}`), el("p", "im-word", word), el("p", "im-p", "Give a clue that proves you know it, without making it easy for the imposter."));
+      f.append(el("p", "im-eyebrow", "The secret word"), el("p", "im-word", word), el("p", "im-p", "Give a clue that proves you know it, without making it easy for the imposter."));
     }
     return f;
   }
   function localCard(name) {
     const imp = R.imp.has(R.k);
-    const c = WORDS[R.cat];
     const card = el("div", "im-card im-reveal");
-    card.append(el("p", "im-eyebrow center", name), cardFace(imp, R.word, imp && !L.set.hint ? null : { label: c.label, icon: c.icon }, R.imp.size));
+    card.append(el("p", "im-eyebrow center", name), cardFace(imp, R.word, imp && L.set.hint ? hintOf(R.word, R.cat) : null, R.imp.size));
     card.append(button("Hide and pass on", "big", () => {
       R.k++;
       passTo();
@@ -293,12 +307,13 @@
     card.append(voteGrid(L.players.map((n, i) => [i, n]), (i) => localReveal(i)));
     setStage(card);
   }
-  function revealCard({ word, cat, imposters, caught, voted, votes }) {
+  function revealCard({ word, hint, imposters, caught, voted, votes }) {
     const card = el("div", "im-card im-end");
     const verdict = voted == null ? "" : caught ? `${voted} was ${imposters.length > 1 ? "an" : "the"} imposter. Caught!` : `${voted} wasn't the imposter.`;
     if (verdict) card.append(el("p", "im-verdict " + (caught ? "good" : "bad"), verdict));
     const w = el("div", "im-end-word");
-    w.append(el("p", "im-eyebrow", `The word · ${cat.icon} ${cat.label}`), el("p", "im-word", word));
+    w.append(el("p", "im-eyebrow", "The word was"), el("p", "im-word", word));
+    if (hint) w.append(el("p", "im-p center small", `The imposter's hint: ${hint}`));
     const who = el("div", "im-end-imp");
     who.append(el("p", "im-eyebrow", imposters.length > 1 ? "The imposters" : "The imposter"));
     const list = el("div", "im-end-list");
@@ -316,9 +331,8 @@
     return card;
   }
   function localReveal(i) {
-    const c = WORDS[R.cat];
     const imposters = [...R.imp].map((k) => L.players[k]);
-    const card = revealCard({ word: R.word, cat: c, imposters, caught: R.imp.has(i), voted: L.players[i] });
+    const card = revealCard({ word: R.word, hint: L.set.hint ? hintOf(R.word, R.cat) : null, imposters, caught: R.imp.has(i), voted: L.players[i] });
     card.append(row(button("Change players", "", localSetup), button("Next round", "primary", localRound)));
     setStage(card);
   }
@@ -413,7 +427,9 @@
     }
     if (m.t === "joined") {
       Object.assign(N, { code: m.code, me: m.id, host: m.host, players: m.players || [], creds: { code: m.code, token: m.token } });
-      history.replaceState(null, "", `${location.pathname}?imroom=${m.code}`);
+      const ph = window.PartyHook;
+      if (ph && ph.g === "imposter" && ph.onCode) ph.onCode(m.code);
+      if (!(window.Party && window.Party.active())) history.replaceState(null, "", `${location.pathname}?imroom=${m.code}`);
       meta(`Room ${m.code}`);
       if (!N.card) lobby();
       return;
@@ -481,9 +497,12 @@
       onlineSet = onlineSet || SET();
       card.append(settingsUI(onlineSet, Math.max(3, N.players.length), (s) => ((onlineSet = s), store.set("settings", { ...store.get("settings", {}), ...s }), lobby())));
       const n = N.players.filter((p) => p.online).length;
-      const go = button(n < 3 ? `Waiting for players (${n}/3)` : `Deal the cards · ${n} players`, "primary big", () => send({ t: "istart", cats: onlineSet.cats, imposters: onlineSet.imposters, hint: onlineSet.hint }));
+      const deal = () => send({ t: "istart", cats: onlineSet.cats, imposters: onlineSet.imposters, hint: onlineSet.hint });
+      const go = button(n < 3 ? `Waiting for players (${n}/3)` : `Deal the cards · ${n} players`, "primary big", deal);
       go.disabled = n < 3;
       card.append(go);
+      // in a friends room the cards are dealt once everyone is here
+      if (window.Party && n >= 3) window.Party.autoStart("imposter", n, deal, 3);
     } else card.append(el("p", "im-wait", "Waiting for the host to deal the cards…"));
     card.append(el("p", "im-err"), button("Leave room", "ghost", leave));
     setStage(card);
@@ -499,7 +518,7 @@
       cover.addEventListener("click", () => ((N.look = true), onlineCard()));
       card.append(cover);
     } else {
-      const face = cardFace(c.imposter, c.word, c.cat, c.n);
+      const face = cardFace(c.imposter, c.word, c.hint, c.n);
       face.addEventListener("click", () => ((N.look = false), onlineCard()));
       card.append(face, el("p", "im-p center small", "Tap the card to hide it."));
     }
@@ -531,7 +550,7 @@
     const tie = v.votes && v.votes[1] && v.votes[1].n === top.n;
     const voted = top && !tie ? top.name : null;
     const caught = voted != null && v.imposters.some((x) => x.id === top.id);
-    const card = revealCard({ word: v.word, cat: v.cat, imposters: v.imposters.map((x) => x.name), caught, voted, votes: v.votes });
+    const card = revealCard({ word: v.word, hint: v.hint, imposters: v.imposters.map((x) => x.name), caught, voted, votes: v.votes });
     if (tie) card.prepend(el("p", "im-verdict", "A tie: nobody was voted out."));
     if (isHost()) card.append(row(button("Back to the room", "", () => ((N.card = null), (N.rev = null), lobby())), button("Next round", "primary", () => send({ t: "istart", cats: (onlineSet || SET()).cats, imposters: (onlineSet || SET()).imposters, hint: (onlineSet || SET()).hint }))));
     else card.append(el("p", "im-wait", "The host deals the next round."));
@@ -549,6 +568,11 @@
   }
 
   // ---------- help, open, close ----------
+  function waiting(text) {
+    const c = el("div", "im-card");
+    c.append(el("p", "im-wait", text), el("p", "im-err"));
+    return c;
+  }
   function help() {
     if (helpOpen) return helpOpen();
     const prev = [...stage.childNodes];
@@ -556,7 +580,7 @@
     card.append(el("h2", "im-h", "How to play"));
     const ul = el("ol", "im-rules");
     [
-      "Everyone gets the same secret word, except the imposter, whose card says \"You're the imposter\" (with the category as a hint, if hints are on).",
+      "Everyone gets the same secret word, except the imposter, whose card says \"You're the imposter\" (with a hint word close to the secret, if hints are on).",
       "Look at your card without letting anyone see it.",
       "Go round the circle: each person says one word or a short clue about the secret word.",
       "The imposter doesn't know the word, so they bluff from what they hear.",
@@ -576,6 +600,17 @@
     document.body.classList.add("im-open");
     helpOpen = null;
     if (N.code) return paint(true);
+    if (opts.create) {
+      onlineSet = { ...SET(), ...(opts.settings || {}) };
+      meta("Online");
+      setStage(waiting("Making the room…"));
+      return connect(() => send({ t: "create", kind: "party", game: "imposter", name: myName() || "Player" }));
+    }
+    if (opts.room && opts.auto && myName()) {
+      meta("Online");
+      setStage(waiting("Joining the room…"));
+      return connect(() => send({ t: "join", code: opts.room, game: "imposter", name: myName() }));
+    }
     if (opts.room) return onlineEntry(opts.room);
     showStart();
   }

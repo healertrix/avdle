@@ -1187,6 +1187,8 @@
         go.disabled = R.players.filter((p) => p.online).length < 2;
         go.addEventListener("click", () => rSend({ t: "start", opts }));
         box.append(go);
+        // in a friends room the match starts by itself once everyone is here
+        if (window.Party) window.Party.autoStart(cfg.id, R.players.filter((p) => p.online).length, () => rSend({ t: "start", opts }), 2);
       } else box.append(el("p", "sq-small", "Waiting for the host to start…"));
       box.append(el("p", "sq-room-err"));
       const leave = el("button", "sq-btn sq-link", "Leave room");

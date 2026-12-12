@@ -33,6 +33,16 @@ The 3,394 people come from Wikidata (CC0). Each one has a birth place and a deat
 
 ## Play with friends
 
+Every room starts the same way, whatever you pick: tick one or more quiz games (Maple, Lifle, Warpath, Crorepati, Cricketle, Footble; several play one after another with an overall scoreboard), or one party game (Imposter, Ludo or Bingo, always on its own). Set each game up, then **Create room**. The room screen (`js/party.js`) is the same for all of them: the code, **Copy link** (`?party=CODE`), **Edit options** for the host, who's in, and **Start**. Each game then opens its own room for everyone and starts by itself once all the players have arrived. The room is on the relay (`server/kbc-rooms.js`).
+
+- **Imposter**: the server picks the word and the imposters (Auto is one, two from 6 players, three from 10). The imposter gets a hint word close to the secret (`data/imposter-hints.js`, one for each of the 1,235 words), never the category.
+- **Ludo** (up to 4 phones): the server rolls the die and holds the board (`js/ludo-rules.js`, shared with the one-device game). The computer can play the empty colours, and plays for anyone who drops out or goes quiet for 30 seconds.
+- **Bingo** (`js/bingo.js`, rules in `js/bingo-rules.js`): every card is different. An automatic caller (a ball every 3, 5 or 8 seconds), the host as Bingo master (calls, doesn't play), or **take turns**: cards of 1 to 25, each player cuts a number for everyone, five lines (B-I-N-G-O) wins. In the 75-ball games you press BINGO! and the server checks your line; the winner's name goes up on every screen. On your own you can practise against the caller.
+
+**Settings** (☰ → Settings, or the small sliders next to Surprise me): mute every game, and choose which games Surprise me picks from.
+
+The map rooms (Maple, Lifle):
+
 Whoever creates the room sets the rules (the host can change them in the lobby before each game):
 
 - **Number of questions:** 3, 5, 8, 10, 15 or 20.

@@ -162,7 +162,7 @@
       ctx.fillRect(0, H * 0.55, W, H * 0.45);
       ctx.globalCompositeOperation = "source-over";
 
-      // the host and the winner, jumping for joy
+      // the host jumping for joy (on his own unless a player figure is passed in)
       const narrow = W < H;
       const hgt = Math.min(H * (narrow ? 0.5 : 0.62), W * (narrow ? 0.62 : 0.36));
       const base = H + hgt * 0.04;

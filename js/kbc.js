@@ -820,11 +820,8 @@
     if (f.k === "pataka" && fireworks) fireworks.fire(f.level);
     if (f.k === "celebrate") {
       if (fireworks) fireworks.fire(3);
-      const PRT = window.KBCPortrait;
-      // the winner joins the host on stage, looking the same every time for the same name
-      const player = PRT ? PRT.person(V.names.lead || playerName || "Contestant") : null;
-      // tapping it away moves the game on straight away
-      if (celebration) celebration.play({ title: f.title, sub: f.sub, outfit: FX.OUTFITS[V.outfit % FX.OUTFITS.length], ms: f.ms, jackpot: f.jackpot, player }).then(hurryUp);
+      // the host celebrates on his own (no second dancer); tapping it away moves the game on straight away
+      if (celebration) celebration.play({ title: f.title, sub: f.sub, outfit: FX.OUTFITS[V.outfit % FX.OUTFITS.length], ms: f.ms, jackpot: f.jackpot, player: null }).then(hurryUp);
     }
   }
   function fx(o) {
@@ -1221,6 +1218,8 @@
         note.textContent = `Anyone with the code can join. Everyone gets the same ${N} questions and plays at their own pace. If you're out, watch the others or leave. Most money wins.`;
         start.hidden = false;
         start.disabled = online < 2;
+        // in a friends room the round starts by itself once everyone is here
+        if (window.Party) window.Party.autoStart("kbc", online, () => !start.disabled && start.isConnected && start.click(), 2);
       } else {
         note.textContent = `${nameOf(NET.host)} starts the round. Everyone gets the same ${N} questions; most money wins. If you're out, you can watch the others.`;
         start.hidden = true;

@@ -1,13 +1,12 @@
-// Game night: one room that plays several games one after another (Play with friends, tick more than one).
-// The night's room lives on the Crorepati relay (/ws-kbc, game "party"): it keeps the list of games, which
-// one is on now and the code of that game's own room, and everyone's score in each game.
-// For each game the host's browser makes that game's room (with the settings picked in the lobby) and
-// shares the code; everyone else is taken into it. When your match ends, your score is sent to the night.
-// Points per game: last place 1, and one more for each place higher, so the winner of a game with 4
-// players gets 4. Most points at the end wins the night.
+// Friends room: every Play with friends room starts here, whatever you picked (one game, several, or one
+// party game). The room lives on the relay (/ws-kbc, game "party"): it keeps the list of games, which one is
+// on now and the code of that game's own room, and everyone's score in each game.
+// One screen for all of it: the code, Copy link, Edit options (the host), who's in, and Start.
+// For each game the host's browser makes that game's room (with the options picked) and shares the code;
+// everyone else is taken into it, and the game starts by itself once everyone has arrived.
+// Several games: points per game are last place 1, one more for each place higher; most points wins.
 (() => {
   "use strict";
-  const $ = (s) => document.querySelector(s);
   const el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -18,24 +17,50 @@
   const nameOf = (g) => (PG() ? PG().name(g) : g);
   const iconOf = (g) => (PG() ? PG().icon(g) : "");
   const myName = () => (window.Profile && window.Profile.name()) || "Player";
+  const HUES = ["#e8765f", "#5b8def", "#3fae6a", "#9b74e8", "#e0a33a", "#e05a8a", "#38a8b8", "#8a9a3a"];
+  const hue = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 
-  const P = { ws: null, code: null, me: null, host: null, players: [], list: [], stage: { i: -1, code: null }, creds: null, opened: -1, joined: -1, sent: {}, leaving: false };
+  const P = { ws: null, code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null }, creds: null, opened: -1, joined: -1, sent: {}, leaving: false };
   const isHost = () => P.me != null && P.me === P.host;
+
+  // ---------- the friends-having-fun backdrop (also behind the Play with friends screen) ----------
+  function funBg() {
+    const b = el("div", "fun-bg");
+    b.setAttribute("aria-hidden", "true");
+    b.innerHTML = `
+      <i class="fun-glow g1"></i><i class="fun-glow g2"></i><i class="fun-glow g3"></i>
+      <span class="fun-conf">${"<i></i>".repeat(18)}</span>
+      <span class="fun-ball b1">B 7</span><span class="fun-ball b2">N 42</span><span class="fun-ball b3">O 68</span>
+      <span class="fun-card c1">?</span><span class="fun-card c2">★</span>
+      <span class="fun-row">
+        <span class="fun-pal p1"><i class="arm l"></i><i class="arm r"></i><i class="face"><i></i><i></i><b></b></i><em class="say">6!</em></span>
+        <span class="fun-pal p2"><i class="arm l"></i><i class="arm r"></i><i class="face"><i></i><i></i><b></b></i><em class="say">Bingo!</em></span>
+        <span class="fun-pal p3"><i class="arm l"></i><i class="arm r"></i><i class="face"><i></i><i></i><b></b></i><em class="say">sus…</em></span>
+        <span class="fun-pal p4"><i class="arm l"></i><i class="arm r"></i><i class="face"><i></i><i></i><b></b></i><em class="say">haha</em></span>
+        <span class="fun-pal p5"><i class="arm l"></i><i class="arm r"></i><i class="face"><i></i><i></i><b></b></i><em class="say">₹1 Cr!</em></span>
+      </span>
+      <span class="fun-die"><span class="fun-die-in">${"<i></i>".repeat(6)}</span></span>`;
+    return b;
+  }
+  window.FunBg = funBg;
+  const lobbyEl = document.getElementById("lobby");
+  if (lobbyEl) lobbyEl.prepend(funBg());
 
   // ---------- the overlay and the pill ----------
   const ov = el("section", "party-ov");
   ov.hidden = true;
   ov.setAttribute("role", "dialog");
-  ov.setAttribute("aria-label", "Game night");
+  ov.setAttribute("aria-label", "Friends room");
   const card = el("div", "party-card");
-  ov.append(card);
+  ov.append(funBg(), card);
   const pill = el("button", "party-pill");
   pill.type = "button";
   pill.hidden = true;
   pill.addEventListener("click", () => show());
   document.body.append(ov, pill);
-  ov.addEventListener("click", (e) => e.target === ov && P.stage.i >= 0 && hide());
+  ov.addEventListener("click", (e) => (e.target === ov || e.target.classList.contains("fun-bg")) && inGame() && hide());
 
+  const inGame = () => P.stage.i >= 0 && P.stage.i < P.list.length;
   function show() {
     render();
     ov.hidden = false;
@@ -49,11 +74,7 @@
     const rows = P.players.filter((p) => p.scores && p.scores[i]).map((p) => ({ id: p.id, v: p.scores[i].v }));
     rows.sort((a, b) => b.v - a.v);
     const out = {};
-    rows.forEach((r, k) => {
-      const place = rows.findIndex((x) => x.v === r.v); // first with this score
-      out[r.id] = rows.length - place;
-      void k;
-    });
+    for (const r of rows) out[r.id] = rows.length - rows.findIndex((x) => x.v === r.v);
     return out;
   }
   function totals() {
@@ -62,122 +83,164 @@
       .map((p) => ({ p, per: pts.map((x) => x[p.id] || 0), total: pts.reduce((s, x) => s + (x[p.id] || 0), 0) }))
       .sort((a, b) => b.total - a.total);
   }
+  const btn = (label, cls, fn) => {
+    const b = el("button", "btn " + (cls || ""), label);
+    b.type = "button";
+    b.addEventListener("click", fn);
+    return b;
+  };
+  function copyLink(b) {
+    const link = `${location.origin}${location.pathname}?party=${P.code}`;
+    const done = (t) => {
+      b.textContent = t;
+      setTimeout(() => (b.textContent = "Copy link"), 1800);
+    };
+    if (navigator.share && matchMedia("(pointer: coarse)").matches)
+      return navigator.share({ title: "Join my room", text: `Join my room on Avdle: ${P.code}`, url: link }).catch(() => {});
+    navigator.clipboard.writeText(link).then(() => done("Copied ✓"), () => done(link));
+  }
 
   function render() {
     card.replaceChildren();
     const i = P.stage.i;
     const over = i >= P.list.length;
-    const head = el("div", "party-head");
-    const t = el("div");
-    t.append(el("p", "party-eyebrow", `Game night · room ${P.code || "…"}`), el("h3", "party-title", over ? "Final standings" : i < 0 ? "Waiting to start" : `Game ${i + 1} of ${P.list.length}: ${nameOf(P.list[i])}`));
-    head.append(t);
-    if (i >= 0 && !over) {
-      const x = el("button", "party-x", "✕");
-      x.type = "button";
+    const many = P.list.length > 1;
+    const lobby = i < 0;
+
+    // the room: code, copy link, edit options
+    const head = el("div", "pr-head");
+    const code = el("div", "pr-code");
+    code.append(el("small", null, "Room code"), el("b", null, P.code || "…"));
+    const acts = el("div", "pr-head-acts");
+    const copy = btn("Copy link", "", () => copyLink(copy));
+    acts.append(copy);
+    if (isHost() && !inGame()) acts.append(btn("Edit options", "", editOptions));
+    if (inGame()) {
+      const x = btn("✕", "pr-x", hide);
       x.title = "Back to the game";
       x.setAttribute("aria-label", "Back to the game");
-      x.addEventListener("click", hide);
-      head.append(x);
+      acts.append(x);
     }
+    head.append(code, acts);
     card.append(head);
 
-    // the games, in order
-    const games = el("ol", "party-list");
+    // what we're playing
+    const title = lobby ? (many ? `${P.list.length} games, one after another` : `${nameOf(P.list[0])}`) : over ? (many ? "Final standings" : "That's the game!") : many ? `Game ${i + 1} of ${P.list.length}: ${nameOf(P.list[i])}` : `Playing ${nameOf(P.list[0])}`;
+    card.append(el("h3", "party-title", title));
+    const games = el("ul", "pr-games");
     P.list.forEach((g, k) => {
-      const li = el("li", k < i || over ? "done" : k === i ? "now" : "");
-      li.append(el("i", null, iconOf(g)), el("span", null, nameOf(g)));
+      const li = el("li", !lobby && (k < i || over) ? "done" : k === i ? "now" : "");
+      li.append(el("i", null, iconOf(g)));
+      const t = el("span");
+      t.append(el("b", null, nameOf(g)));
+      if (P.notes[k]) t.append(el("small", null, P.notes[k]));
+      li.append(t);
       games.append(li);
     });
     card.append(games);
 
-    // the scoreboard
-    const tb = el("div", "party-table");
-    const hr = el("div", "pt-row pt-head");
-    hr.append(el("span", null, "Player"), ...P.list.map((g) => el("span", null, iconOf(g))), el("span", null, "Total"));
-    hr.style.setProperty("--n", P.list.length);
-    tb.append(hr);
-    for (const { p, per, total } of totals()) {
-      const row = el("div", "pt-row" + (p.id === P.me ? " me" : "") + (p.online ? "" : " off"));
-      row.style.setProperty("--n", P.list.length);
-      row.append(el("span", "pt-game", `${p.name}${p.id === P.host ? " · host" : ""}${p.online ? "" : " · away"}`));
-      per.forEach((v, k) => {
-        const s = p.scores && p.scores[k];
-        const c = el("span", "pt-pts", s ? String(v) : k < i || over ? "–" : k === i ? "…" : "");
-        if (s) c.title = s.l;
-        row.append(c);
-      });
-      row.append(el("b", "pt-best", String(total)));
-      tb.append(row);
+    // who's in, or the scoreboard
+    if (many && !lobby) {
+      const tb = el("div", "party-table");
+      const hr = el("div", "pt-row pt-head");
+      hr.append(el("span", null, "Player"), ...P.list.map((g) => el("span", null, iconOf(g))), el("span", null, "Total"));
+      hr.style.setProperty("--n", P.list.length);
+      tb.append(hr);
+      for (const { p, per, total } of totals()) {
+        const row = el("div", "pt-row" + (p.id === P.me ? " me" : "") + (p.online ? "" : " off"));
+        row.style.setProperty("--n", P.list.length);
+        row.append(el("span", "pt-game", `${p.name}${p.id === P.host ? " · host" : ""}${p.online ? "" : " · away"}`));
+        per.forEach((v, k) => {
+          const s = p.scores && p.scores[k];
+          const c = el("span", "pt-pts", s ? String(v) : k < i || over ? "–" : k === i ? "…" : "");
+          if (s) c.title = s.l;
+          row.append(c);
+        });
+        row.append(el("b", "pt-best", String(total)));
+        tb.append(row);
+      }
+      card.append(tb);
+    } else {
+      const ul = el("ul", "pr-people");
+      for (const p of P.players) {
+        const li = el("li", p.online ? "" : "off");
+        const av = el("span", "pr-av", [...String(p.name || "?").trim()][0]?.toUpperCase() || "•");
+        av.style.setProperty("--c", hue(p.name));
+        li.append(av, el("span", null, `${p.name}${p.id === P.me ? " (you)" : ""}`));
+        if (p.id === P.host) li.append(el("em", null, "host"));
+        else if (!p.online) li.append(el("em", null, "away"));
+        ul.append(li);
+      }
+      if (lobby && P.players.length < 2) {
+        const li = el("li", "wait");
+        li.append(el("span", "pr-av dots", "…"), el("span", null, "Waiting for friends: share the code or the link"));
+        ul.append(li);
+      }
+      card.append(el("p", "pr-label", `Players · ${P.players.length}${P.list[0] === "ludo" ? " of 4" : ""}`), ul);
     }
-    card.append(tb);
 
     // what happens next
-    const acts = el("div", "party-acts");
-    const leave = el("button", "btn", "Leave");
-    leave.type = "button";
-    leave.addEventListener("click", leaveNight);
-    acts.append(leave);
-    if (i < 0) {
-      const copy = el("button", "btn", "Copy invite link");
-      copy.type = "button";
-      copy.addEventListener("click", async () => {
-        const link = `${location.origin}${location.pathname}?party=${P.code}`;
-        try {
-          await navigator.clipboard.writeText(link);
-          copy.textContent = "Copied ✓";
-        } catch {
-          copy.textContent = link;
-        }
-      });
-      acts.append(copy);
-    }
+    const row = el("div", "party-acts");
+    row.append(btn("Leave", "", leaveNight));
     if (isHost()) {
-      if (i < 0) acts.append(btn(`Start · ${nameOf(P.list[0])} first`, () => stage(0)));
-      else if (!over) acts.append(btn(i + 1 < P.list.length ? `Next game: ${nameOf(P.list[i + 1])} →` : "Finish the night", () => stage(i + 1)));
-    } else if (!over) acts.append(el("span", "party-wait", i < 0 ? "The host starts the night." : "The host moves everyone to the next game."));
-    card.append(acts);
-    if (i < 0) card.append(el("p", "party-note", `Room code ${P.code}. Friends join from Play with friends → Join, or with the link.`));
-    else if (!over) card.append(el("p", "party-note", "Each game opens in its own room; the host starts it there. Your score comes back here when your match ends."));
+      if (lobby) row.append(btn(many ? `Start · ${nameOf(P.list[0])} first` : `Start ${nameOf(P.list[0])}`, "primary", () => stage(0)));
+      else if (!over) {
+        if (many) row.append(btn(i + 1 < P.list.length ? `Next game: ${nameOf(P.list[i + 1])} →` : "Finish", "primary", () => stage(i + 1)));
+        row.append(btn("Back to the room", "", () => send({ t: "reset" })));
+      } else row.append(btn("Play again", "primary", () => send({ t: "reset" })));
+    } else row.append(el("span", "party-wait", lobby ? "The host starts the game." : over ? "The host can start another." : "The host moves everyone on."));
+    card.append(row);
+    if (lobby) card.append(el("p", "party-note", "Friends join with the code (Play with friends → Join) or the link. The game starts for everyone together."));
+    else if (inGame() && many) card.append(el("p", "party-note", "Your score comes back here when your match ends."));
   }
-  const btn = (label, fn) => {
-    const b = el("button", "btn primary", label);
-    b.type = "button";
-    b.addEventListener("click", fn);
-    return b;
-  };
   function paintPill() {
-    const i = P.stage.i;
-    pill.hidden = !P.code || i < 0 || i >= P.list.length || !ov.hidden;
+    pill.hidden = !P.code || !inGame() || !ov.hidden;
     if (pill.hidden) return;
+    const i = P.stage.i;
     const mine = P.players.find((p) => p.id === P.me);
     const done = mine && mine.scores && mine.scores[i];
     pill.classList.toggle("done", !!done);
-    pill.replaceChildren(el("i", null, "🎉"), el("span", null, `Game night ${i + 1}/${P.list.length}`), el("b", null, done ? "Scoreboard ▸" : "Scores"));
+    pill.replaceChildren(el("i", null, "🎉"), el("span", null, `Room ${P.code}${P.list.length > 1 ? ` · game ${i + 1}/${P.list.length}` : ""}`), el("b", null, done ? "Scores ▸" : "Room ▸"));
   }
-  const ovObserver = new MutationObserver(paintPill);
-  ovObserver.observe(ov, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(paintPill).observe(ov, { attributes: true, attributeFilter: ["hidden"] });
+
+  // ---------- the host edits the games and their options ----------
+  function editOptions() {
+    if (!PG() || !PG().edit) return;
+    hide();
+    PG().edit(P.list, (list, notes) => {
+      if (list) send({ t: "setlist", list, notes });
+      show();
+    });
+  }
 
   // ---------- moving through the games ----------
   function stage(i) {
     send({ t: "stage", i });
   }
+  function closeOpened() {
+    if (P.opened < 0) return;
+    window.PartyHook = null;
+    try {
+      PG() && PG().exit(P.list[P.opened]);
+    } catch (e) {
+      console.warn(e);
+    }
+    P.opened = -1;
+    P.joined = -1;
+  }
   function onStage() {
     const i = P.stage.i;
-    if (i < 0) return render();
-    // leave the game before this one
-    if (P.opened >= 0 && P.opened !== i) {
-      window.PartyHook = null;
-      try {
-        PG() && PG().exit(P.list[P.opened]);
-      } catch (e) {
-        console.warn(e);
-      }
-      P.opened = -1;
+    if (P.opened >= 0 && P.opened !== i) closeOpened();
+    if (i < 0) {
+      P.sent = {};
+      show();
+      return paintPill();
     }
     if (i >= P.list.length) {
       window.PartyHook = null;
       show();
-      return;
+      return paintPill();
     }
     const g = P.list[i];
     if (P.opened !== i) {
@@ -192,8 +255,8 @@
           if (P.sent[i]) return;
           P.sent[i] = true;
           send({ t: "score", i, value: Math.round(+res.value || 0), label: String(res.label || "") });
-          // pop the scoreboard up so you can see where you stand
-          setTimeout(show, 1800);
+          // several games: pop the scoreboard up so you can see where you stand
+          if (P.list.length > 1) setTimeout(show, 1800);
         },
       };
       hide();
@@ -239,11 +302,12 @@
       return;
     }
     if (m.t === "joined") {
-      Object.assign(P, { code: m.code, me: m.id, host: m.host, players: m.players || [], list: m.list || [], creds: { code: m.code, token: m.token } });
+      Object.assign(P, { code: m.code, me: m.id, host: m.host, players: m.players || [], list: m.list || [], notes: m.notes || [], creds: { code: m.code, token: m.token } });
       history.replaceState(null, "", `${location.pathname}?party=${m.code}`);
       const fresh = !P.stage || P.stage.i !== (m.stage && m.stage.i);
       P.stage = m.stage || { i: -1, code: null };
-      document.getElementById("lobby") && (document.getElementById("lobby").hidden = true);
+      const lb = document.getElementById("lobby");
+      if (lb) lb.hidden = true;
       if (P.stage.i < 0) show();
       else if (fresh || P.opened !== P.stage.i) onStage();
       return render();
@@ -253,12 +317,19 @@
       P.host = m.host;
       if (!ov.hidden) render();
       paintPill();
+      if (P.onPlayers) P.onPlayers();
       return;
     }
     if (m.t === "stage") {
       P.stage = m.stage;
       onStage();
       if (!ov.hidden) render();
+      return;
+    }
+    if (m.t === "plist") {
+      closeOpened();
+      Object.assign(P, { list: m.list || [], notes: m.notes || [], stage: m.stage, sent: {} });
+      return show();
     }
   }
   function toast(msg) {
@@ -271,7 +342,7 @@
   }
   function reset() {
     window.PartyHook = null;
-    Object.assign(P, { code: null, me: null, host: null, players: [], list: [], stage: { i: -1, code: null }, creds: null, opened: -1, joined: -1, sent: {} });
+    Object.assign(P, { code: null, me: null, host: null, players: [], list: [], notes: [], stage: { i: -1, code: null }, creds: null, opened: -1, joined: -1, sent: {} });
     hide();
     paintPill();
   }
@@ -282,22 +353,40 @@
     const ws = P.ws;
     P.ws = null;
     setTimeout(() => ws && ws.close(), 100);
+    window.PartyHook = null;
     if (g && PG()) PG().exit(g);
     reset();
     history.replaceState(null, "", location.pathname);
     P.leaving = false;
+    if (!g && PG() && PG().home) PG().home();
   }
 
   window.Party = {
-    create(list) {
+    create(list, notes) {
       if (P.code) leaveNight();
-      connect(() => send({ t: "create", kind: "party", game: "party", name: myName(), list }));
+      connect(() => send({ t: "create", kind: "party", game: "party", name: myName(), list, notes }));
     },
     join(code) {
       if (P.code) leaveNight();
       connect(() => send({ t: "join", code, game: "party", name: myName() }));
     },
     active: () => !!P.code,
+    // a game's own room calls this from its lobby: once everyone from the friends room is in, the host's
+    // game starts by itself. min: the fewest players that game can start with.
+    autoStart(g, n, fn, min = 1) {
+      const h = window.PartyHook;
+      if (!h || h.g !== g || !isHost() || h.started) return false;
+      const need = Math.max(min, P.players.filter((p) => p.online).length);
+      if (n < need) return false;
+      h.started = true;
+      setTimeout(fn, 700);
+      return true;
+    },
+    // how many from the friends room a game is waiting for (null outside a friends room)
+    expected(g) {
+      const h = window.PartyHook;
+      return h && h.g === g ? P.players.filter((p) => p.online).length : null;
+    },
   };
   // invite links: ?party=CODE
   const inv = new URLSearchParams(location.search).get("party");

@@ -20,8 +20,8 @@
   <link rel="stylesheet" href="css/warpath.css?v=11">
   <link rel="stylesheet" href="css/kbc.css?v=9">
   <link rel="stylesheet" href="css/sports.css?v=8">
-  <link rel="stylesheet" href="css/home.css?v=6">
-  <link rel="stylesheet" href="css/games.css?v=2">
+  <link rel="stylesheet" href="css/home.css?v=7">
+  <link rel="stylesheet" href="css/games.css?v=3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bangers&family=Press+Start+2P&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400..800&display=swap">
@@ -61,7 +61,7 @@
         <button class="icon-btn get-btn" id="getAppBtn" aria-label="Get the app: install and play offline" title="Install the app and download every game">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg><span>Get the app</span>
         </button>
-        <button class="me-btn" id="profileBtn" aria-label="Your profile" title="Your profile"><span id="meInitial">?</span></button>
+        <button class="me-btn" id="profileBtn" aria-label="Your profile" title="Your profile"><span id="meInitial"><svg class="me-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg></span></button>
       </nav>
     </header>
 
@@ -182,10 +182,15 @@
             <p class="home-kicker" id="homeKicker">Pick a game</p>
             <h1 class="home-title">What are we playing?</h1>
           </div>
+          <span class="surprise-wrap">
           <button class="surprise-btn" id="playSurprise" type="button" title="One random question from any game">
             <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="6" width="52" height="52" rx="13"/><circle cx="20" cy="20" r="5"/><circle cx="44" cy="20" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="20" cy="44" r="5"/><circle cx="44" cy="44" r="5"/></svg>
             <span>Surprise me</span>
           </button>
+          <button class="surprise-set" id="surpriseSet" type="button" title="Choose the games in Surprise me" aria-label="Choose the games in Surprise me">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          </button>
+          </span>
         </div>
         <div class="mode-grid">
           <!-- Today's Avdle -->
@@ -351,6 +356,17 @@
               <span class="tile-go">Play</span>
             </span>
           </button>
+          <button class="tile gt gt-bingo" data-bingo>
+            <span class="gt-art-box" aria-hidden="true">
+              <span class="bg-art"><i style="--b:#2f6fd8">7</i><i style="--b:#e0403a">22</i><i style="--b:#8a8f99">41</i><i style="--b:#2fa055">53</i><i style="--b:#f0a020">68</i></span>
+            </span>
+            <span class="gt-body">
+              <span class="tile-eyebrow">Party game · 2 or more</span>
+              <span class="tile-name">Bingo</span>
+              <span class="tile-desc">Everyone gets a different card. A caller, a Bingo master, or take turns cutting numbers.</span>
+              <span class="tile-go">Play</span>
+            </span>
+          </button>
           <button class="tile gt gt-ludo" data-ludo>
             <span class="gt-art-box" aria-hidden="true">
               <span class="lu-art"><i class="r"></i><i class="g"></i><i class="b"></i><i class="y"></i><span class="lu-art-die"><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
@@ -358,7 +374,7 @@
             <span class="gt-body">
               <span class="tile-eyebrow">Board game · 2 to 4</span>
               <span class="tile-name">Ludo</span>
-              <span class="tile-desc">The classic four colours. Play with friends on one device; the computer fills empty seats.</span>
+              <span class="tile-desc">The classic four colours. On one device, or up to 4 friends on their own phones.</span>
               <span class="tile-go">Play</span>
             </span>
           </button>
@@ -403,16 +419,16 @@
         </svg>
         <p class="eyebrow">Play with friends</p>
         <div id="lobbyJoin">
-          <h2 class="title small-title">Pick a game</h2>
+          <h2 class="title small-title" id="lobbyTitle">Pick a game</h2>
           <div class="lobby-games" id="lobbyGames" role="radiogroup" aria-label="Game"></div>
           <div class="lobby-setup">
             <p class="lede" id="lobbyLede"></p>
-            <label class="field"><span>Your name</span><input id="mpName" maxlength="20" autocomplete="nickname" placeholder="Explorer"></label>
+            <label class="field" id="lobbyName"><span>Your name</span><input id="mpName" maxlength="20" autocomplete="nickname" placeholder="Explorer"></label>
             <div class="room-settings" id="createSettings"></div>
           </div>
           <button class="btn primary wide" id="mpCreate">Create a room</button>
-          <div class="or"><span>or join one</span></div>
-          <div class="join-row">
+          <div class="or" id="lobbyOr"><span>or join one</span></div>
+          <div class="join-row" id="lobbyJoinRow">
             <input id="mpCode" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
             <button class="btn" id="mpJoin">Join</button>
           </div>
@@ -469,7 +485,9 @@
         <button class="menu-item" data-footble><i class="m-ico m9">⚽</i>Footble (football trivia)</button>
         <button class="menu-item" data-imposter><i class="m-ico">🤫</i>Imposter (party game)</button>
         <button class="menu-item" data-ludo><i class="m-ico">🎲</i>Ludo</button>
+        <button class="menu-item" data-bingo><i class="m-ico">🅱</i>Bingo</button>
         <div class="menu-sep"></div>
+        <button class="menu-item" data-go="settings"><i class="m-ico">⚙</i>Settings</button>
         <button class="menu-item" data-go="help"><i class="m-ico">?</i>How to play</button>
         <button class="menu-item" data-go="profile"><i class="m-ico">☺</i>Your profile</button>
         <button class="menu-item" data-go="getapp"><i class="m-ico">⤓</i>Get the app (works offline)</button>
@@ -561,7 +579,7 @@
     <dialog id="profileDlg" aria-label="Your profile">
       <form method="dialog" class="card dlg prof-dlg">
         <div class="prof-head">
-          <span class="prof-av" id="profAv">?</span>
+          <span class="prof-av" id="profAv"><svg class="me-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 19.5c1.2-3.6 4-5.4 7.2-5.4s6 1.8 7.2 5.4"/></svg></span>
           <label class="prof-name"><small>Username · used in every room and in Crorepati</small><input id="profName" maxlength="20" autocomplete="nickname" placeholder="Pick a username" spellcheck="false"></label>
           <div class="prof-stats" id="profStats" hidden></div>
         </div>
@@ -570,6 +588,22 @@
           <div id="profBests"></div>
         </div>
         <div class="dlg-actions"><span class="prof-note">Saved in this browser only.</span><button class="btn primary" value="close">Done</button></div>
+      </form>
+    </dialog>
+
+    <!-- Settings: sound for every game, and which games Surprise me picks from -->
+    <dialog id="settingsDlg" aria-labelledby="settingsTitle">
+      <form method="dialog" class="card dlg set-dlg">
+        <h3 id="settingsTitle">Settings</h3>
+        <label class="set-row">
+          <span><b>Mute all games</b><small>No sound in Crorepati, Cricketle, Footble or Bingo. Each game's speaker button still works.</small></span>
+          <input type="checkbox" class="switch" id="setMute">
+        </label>
+        <div class="set-sec" id="setSurprise">
+          <p class="set-h"><b>Surprise me</b><small>Pick the games a random question can come from.</small></p>
+          <div class="set-games" id="setGames"></div>
+        </div>
+        <div class="dlg-actions"><button class="btn primary" value="close">Done</button></div>
       </form>
     </dialog>
 
@@ -598,6 +632,7 @@
     <!-- Group games -->
     <section class="im" id="imposter" hidden aria-label="Imposter, a party game"></section>
     <section class="lu" id="ludo" hidden aria-label="Ludo"></section>
+    <section class="bg" id="bingo" hidden aria-label="Bingo"></section>
   </div>
 
   <script src="js/qbank.js?v=1"></script>
@@ -611,9 +646,9 @@
   <script src="js/people.js?v=8"></script>
   <script src="data/events.js?v=4"></script>
   <script src="js/warpath.js?v=4"></script>
-  <script src="js/app.js?v=24"></script>
+  <script src="js/app.js?v=25"></script>
   <script src="js/warpath-empires.js?v=2"></script>
-  <script src="js/warpath-ui.js?v=16"></script>
+  <script src="js/warpath-ui.js?v=17"></script>
   <script src="data/kbc.js?v=3"></script>
   <script src="data/kbc-more.js?v=1"></script>
   <script src="data/kbc-more2.js?v=1"></script>
@@ -629,9 +664,9 @@
   <script src="data/kbc-more12.js?v=1"></script>
   <script src="data/kbc-more13.js?v=1"></script>
   <script src="js/kbc-portrait.js?v=2"></script>
-  <script src="js/kbc-fx.js?v=4"></script>
+  <script src="js/kbc-fx.js?v=5"></script>
   <script src="js/kbc-sound.js?v=5"></script>
-  <script src="js/kbc.js?v=11"></script>
+  <script src="js/kbc.js?v=12"></script>
   <script src="data/cricket.js?v=5"></script>
   <script src="data/football.js?v=2"></script>
   <script src="data/cricket-more.js?v=2"></script>
@@ -641,15 +676,19 @@
   <script src="data/teams.js?v=1"></script>
   <script src="data/football-more.js?v=1"></script>
   <script src="data/footballers.js?v=1"></script>
-  <script src="js/sportsquiz.js?v=10"></script>
+  <script src="js/sportsquiz.js?v=11"></script>
   <script src="js/cricket3d.js?v=4"></script>
   <script src="js/cricketle.js?v=6"></script>
   <script src="js/football3d.js?v=1"></script>
   <script src="js/footble.js?v=6"></script>
   <script src="data/imposter-words.js?v=2"></script>
-  <script src="js/imposter.js?v=2"></script>
-  <script src="js/ludo.js?v=2"></script>
-  <script src="js/party.js?v=1"></script>
+  <script src="data/imposter-hints.js?v=1"></script>
+  <script src="js/imposter.js?v=3"></script>
+  <script src="js/ludo-rules.js?v=1"></script>
+  <script src="js/ludo.js?v=3"></script>
+  <script src="js/bingo-rules.js?v=1"></script>
+  <script src="js/bingo.js?v=1"></script>
+  <script src="js/party.js?v=2"></script>
   <script src="js/offline.js?v=5"></script>
   <script src="js/native.js?v=4"></script>
 </body>

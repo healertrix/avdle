@@ -7,6 +7,8 @@
 //    gets the same 17 questions, and each plays their own game. Players who are out can watch anyone
 //    still playing; everyone (players and watchers) shares one chat. When the last player finishes,
 //    everyone gets the results board.
+//  - party rooms also carry Imposter, Ludo and Bingo (the server deals, rolls and draws), and the
+//    friends room ("party" game) that every Play with friends room starts as.
 "use strict";
 
 const rooms = new Map(); // code -> room
@@ -38,11 +40,26 @@ function send(ws, m) {
 const seated = (room) => room.seats.filter(Boolean);
 // party rooms also run Cricketle and Footble: the same relay, tagged with the game so codes don't cross
 // "party" is a game night: a list of games played one after another, each in its own room
-const GAMES = { kbc: "Crorepati", cricketle: "Cricketle", footble: "Footble", party: "Game night", imposter: "Imposter" };
+const GAMES = { kbc: "Crorepati", cricketle: "Cricketle", footble: "Footble", party: "Friends room", imposter: "Imposter", ludo: "Ludo", bingo: "Bingo" };
 // Imposter rooms: the server picks the word and the imposters, and each phone only gets its own card
 const WORDS = require("../data/imposter-words.js");
-const NIGHT_GAMES = ["maple", "lifle", "dates", "warpath", "kbc", "cricketle", "footble"];
-const cleanList = (l) => (Array.isArray(l) ? l.filter((g) => NIGHT_GAMES.includes(g)).slice(0, 8) : []);
+const HINTS = require("../data/imposter-hints.js");
+// Ludo and Bingo rooms: the server rolls the die, draws the balls and deals the cards
+const LR = require("../js/ludo-rules.js");
+const BR = require("../js/bingo-rules.js");
+const rand = () => randInt(1e9) / 1e9;
+// A friends room plays quiz games (one or several, one after another) or one party game on its own
+const NIGHT_GAMES = ["maple", "lifle", "warpath", "kbc", "cricketle", "footble"];
+const GROUP_GAMES = ["imposter", "ludo", "bingo"];
+const LUDO_MAX = 4;
+function cleanList(l) {
+  if (!Array.isArray(l)) return [];
+  const group = l.find((g) => GROUP_GAMES.includes(g));
+  if (group) return [group];
+  return [...new Set(l.filter((g) => NIGHT_GAMES.includes(g)))].slice(0, 8);
+}
+const cleanNotes = (n, len) => (Array.isArray(n) ? n.slice(0, len).map((x) => clean(x, 80)) : []);
+const roomFull = (r) => (r.game === "ludo" || (r.game === "party" && r.list && r.list[0] === "ludo") ? seated(r).length >= LUDO_MAX : seated(r).length >= PARTY_MAX);
 const gameOf = (g) => (GAMES[g] ? g : "kbc");
 // the host's match settings, passed on to everyone (a few short numbers or words)
 function cleanOpts(o) {
@@ -73,10 +90,9 @@ const boardMsg = (room) => ({ t: "players", players: players(room), phase: room.
 function impCard(room, seat) {
   const r = room.imp;
   if (!r || !r.dealt.includes(seat.id)) return { t: "icard", round: r ? r.round : 0, out: true };
-  const c = WORDS[r.cat];
   const imp = r.impIds.includes(seat.id);
-  // the crew see the word and its category; the imposter sees only the category (if hints are on)
-  return { t: "icard", round: r.round, imposter: imp, word: imp ? null : r.word, cat: imp && !r.hint ? null : { label: c.label, icon: c.icon }, n: r.impIds.length, revealed: r.revealed ? impReveal(room) : null };
+  // the crew see the word; the imposter sees only a hint word (if hints are on)
+  return { t: "icard", round: r.round, imposter: imp, word: imp ? null : r.word, hint: imp && r.hint ? HINTS[r.word] || WORDS[r.cat].label : null, n: r.impIds.length, revealed: r.revealed ? impReveal(room) : null };
 }
 function impReveal(room) {
   const r = room.imp;
@@ -84,7 +100,7 @@ function impReveal(room) {
   for (const v of Object.values(r.votes)) tally[v] = (tally[v] || 0) + 1;
   const name = (id) => (seated(room).find((s) => s.id === id) || { name: r.names[id] || "?" }).name;
   return {
-    round: r.round, word: r.word, cat: { label: WORDS[r.cat].label, icon: WORDS[r.cat].icon },
+    round: r.round, word: r.word, hint: HINTS[r.word] || null,
     imposters: r.impIds.map((id) => ({ id, name: name(id) })),
     votes: Object.entries(tally).map(([id, n]) => ({ id: +id, name: name(+id), n })).sort((a, b) => b.n - a.n),
   };
@@ -120,6 +136,143 @@ function leaveRound(room, seat) {
   }
 }
 
+
+// ---------- Ludo ----------
+// The server holds the board and rolls the die. People act from their phones; the computer plays the
+// empty colours, anyone who has dropped out, and anyone who goes quiet for 30 seconds.
+const LU_IDLE = 30000;
+const luOnline = (room, id) => seated(room).some((s) => s.id === id && s.ws);
+function luBroadcast(room, ev) {
+  toAll(room, { t: "lstate", st: room.lu ? room.lu.st : null, ev });
+}
+// how long the screens need to show an event before the next one
+function luTime(ev) {
+  if (!ev) return 600;
+  if (ev.kind === "roll") return 850 + (ev.three || ev.none ? 900 : 0);
+  if (ev.kind === "move") return 350 + Math.max(1, ev.from < 0 ? 1 : ev.to - ev.from) * 190 + ev.hits.length * 900 + (ev.home ? 500 : 0);
+  return 600;
+}
+function luPlan(room, delay) {
+  const L = room.lu;
+  if (!L) return;
+  clearTimeout(L.timer);
+  const st = L.st;
+  if (st.over) {
+    room.phase = "over";
+    return;
+  }
+  const cur = st.players[st.turn];
+  const auto = cur.cpu || !luOnline(room, cur.id);
+  let wait;
+  if (auto) wait = delay + (st.rolled ? 450 : 650);
+  else if (st.rolled && LR.onlyChoice(st) != null) wait = delay + 300;
+  else wait = delay + LU_IDLE;
+  L.timer = setTimeout(() => luAct(room), wait);
+}
+function luAct(room) {
+  const L = room.lu;
+  if (!L || L.st.over) return;
+  if (!L.st.rolled) return luRoll(room);
+  const only = LR.onlyChoice(L.st);
+  luMove(room, only != null ? only : LR.cpuPick(L.st, rand));
+}
+function luRoll(room) {
+  const L = room.lu;
+  const ev = LR.roll(L.st, 1 + randInt(6));
+  const t = luTime(ev);
+  L.busy = Date.now() + t * 0.6;
+  luBroadcast(room, ev);
+  luPlan(room, t);
+}
+function luMove(room, k) {
+  const L = room.lu;
+  const ev = LR.move(L.st, k);
+  if (!ev) return;
+  const t = luTime(ev);
+  L.busy = Date.now() + t * 0.6;
+  luBroadcast(room, ev);
+  luPlan(room, t);
+}
+
+// ---------- Bingo ----------
+// classic: the server (or the host, as the Bingo master) draws the balls; players call Bingo to win.
+// turns: players take turns to cut a number; the first to five lines wins.
+const BG_TURN = 25000; // a person's turn to cut; after that a number is cut for them
+function bgPublic(room) {
+  const b = room.bg;
+  if (!b) return null;
+  return {
+    mode: b.mode, caller: b.caller, speed: b.speed, called: b.called, master: b.master,
+    turn: b.caller === "turns" && !b.over ? b.order[b.turn] : null, turnIn: b.turnEnds ? Math.max(0, b.turnEnds - Date.now()) : 0,
+    winners: b.winners, over: b.over, round: b.round,
+    players: b.order.map((id) => {
+      const s = seated(room).find((x) => x.id === id);
+      return { id, name: s ? s.name : b.names[id] || "?", online: !!(s && s.ws), lines: b.mode === "turns" ? BR.lines(b.cards[id], b.called).length : undefined };
+    }),
+  };
+}
+function bgMsg(room, seat) {
+  const b = room.bg;
+  return { t: "bstate", g: bgPublic(room), card: b && b.cards[seat.id] ? b.cards[seat.id] : null };
+}
+function bgSend(room) {
+  for (const s of seated(room)) if (s.ws) send(s.ws, bgMsg(room, s));
+}
+function bgCall(room, n) {
+  const b = room.bg;
+  if (!b || b.over || n == null || b.called.includes(n)) return;
+  b.called.push(n);
+  if (b.mode === "turns") {
+    const won = b.order.filter((id) => BR.hasBingo(b.cards[id], b.called, "turns"));
+    if (won.length) return bgWin(room, won);
+    bgNextTurn(room);
+  } else if (b.called.length >= BR.MAX.classic) clearTimeout(b.timer);
+  bgSend(room);
+}
+function bgWin(room, ids) {
+  const b = room.bg;
+  clearTimeout(b.timer);
+  b.over = true;
+  b.wonAt = Date.now();
+  b.wonCalls = b.called.length;
+  for (const id of ids) if (!b.winners.some((w) => w.id === id)) b.winners.push({ id, name: (seated(room).find((s) => s.id === id) || { name: b.names[id] }).name });
+  room.phase = "over";
+  bgSend(room);
+}
+function bgAuto(room) {
+  const b = room.bg;
+  if (!b || b.over || b.caller !== "auto") return;
+  bgCall(room, BR.draw(b.called, "classic", rand));
+  if (!b.over && b.called.length < BR.MAX.classic) b.timer = setTimeout(() => bgAuto(room), b.speed * 1000);
+}
+function bgNextTurn(room) {
+  const b = room.bg;
+  clearTimeout(b.timer);
+  // the next player who's still here (or the next one at all, if nobody is)
+  for (let i = 1; i <= b.order.length; i++) {
+    const k = (b.turn + i) % b.order.length;
+    if (luOnline(room, b.order[k]) || i === b.order.length) {
+      b.turn = k;
+      break;
+    }
+  }
+  const away = !luOnline(room, b.order[b.turn]);
+  const wait = away ? 2500 : BG_TURN;
+  b.turnEnds = Date.now() + wait;
+  b.timer = setTimeout(() => {
+    if (room.bg !== b || b.over) return;
+    // cut a number for them: one that helps their own card most
+    const card = b.cards[b.order[b.turn]];
+    const left = card.filter((n) => !b.called.includes(n));
+    let best = left[0], bestN = -1;
+    for (const n of left) {
+      const k = BR.lines(card, [...b.called, n]).length;
+      if (k > bestN) (bestN = k), (best = n);
+    }
+    bgCall(room, best);
+  }, wait);
+}
+
 function connect(ws) {
   let room = null, seat = null;
   let budget = 40, last = Date.now();
@@ -130,10 +283,12 @@ function connect(ws) {
       players: players(room), chat: room.chat, phase: room.phase || null, host: room.hostId || null,
       round: room.kind === "party" && room.phase === "playing" ? { seed: room.seed, mode: room.mode, round: room.round, opts: room.opts || {} } : null,
       results: room.kind === "party" && room.phase === "results" ? room.results : null,
-      list: room.list || null, stage: room.stage || null,
+      list: room.list || null, notes: room.notes || null, stage: room.stage || null,
     });
     if (room.kind === "duo" && room.state && seat.role === "partner") send(ws, { t: "state", s: room.state });
     if (room.game === "imposter" && room.imp) send(ws, { ...impCard(room, seat), starter: room.imp.starter });
+    if (room.game === "ludo") send(ws, { t: "lstate", st: room.lu ? room.lu.st : null, ev: null });
+    if (room.game === "bingo") send(ws, bgMsg(room, seat));
     toAll(room, boardMsg(room));
   };
 
@@ -166,6 +321,7 @@ function connect(ws) {
       } else room.seats[0] = seat;
       if (room.game === "party") {
         room.list = cleanList(m.list);
+        room.notes = cleanNotes(m.notes, room.list.length);
         if (!room.list.length) return fail("Pick at least one game.");
         room.stage = { i: -1, code: null };
       }
@@ -185,7 +341,7 @@ function connect(ws) {
         room = r;
         seat = s;
       } else if (r.kind === "party") {
-        if (seated(r).length >= PARTY_MAX) return fail(`This room is full (${PARTY_MAX} players).`);
+        if (roomFull(r)) return fail(`This room is full (${r.game === "ludo" || (r.list && r.list[0] === "ludo") ? LUDO_MAX : PARTY_MAX} players).`);
         // joining in the middle of a round: you watch until the next one
         seat = { id: r.nextId++, role: "player", name: clean(m.name, 20) || `Player ${r.nextId - 1}`, token: token(), ws, status: r.phase === "playing" ? "watching" : "lobby" };
         r.seats.push(seat);
@@ -229,7 +385,9 @@ function connect(ws) {
         if (!pool.length) pool = WORDS[cat].words;
         const word = pool[randInt(pool.length)];
         room.usedWords.add(word);
-        const n = Math.max(1, Math.min(num(m.imposters, 1, 3), Math.floor((here.length - 1) / 2)));
+        // 0 = auto: one imposter, two from 6 players, three from 10
+        const auto = here.length >= 10 ? 3 : here.length >= 6 ? 2 : 1;
+        const n = Math.max(1, Math.min(m.imposters ? num(m.imposters, 1, 3) : auto, Math.floor((here.length - 1) / 2)));
         const ids = here.map((s) => s.id);
         for (let i = ids.length - 1; i > 0; i--) {
           const j = randInt(i + 1);
@@ -255,6 +413,123 @@ function connect(ws) {
         if (room.game !== "imposter" || !r || r.revealed || seat.id !== room.hostId) return;
         r.revealed = true;
         return toAll(room, { t: "ireveal", ...impReveal(room) });
+      }
+
+
+      // ---- Ludo ----
+      case "lstart": {
+        if (room.game !== "ludo" || seat.id !== room.hostId) return;
+        if (room.lu && !room.lu.st.over) return fail("A game is already on.");
+        const here = seated(room).filter((s) => s.ws).slice(0, LUDO_MAX);
+        const cpu = m.cpu !== false;
+        if (here.length < 2 && !cpu) return fail("Ludo needs two people, or let the computer play the empty colours.");
+        const cols = LR.colourSeats(here.length);
+        const seats = [0, 1, 2, 3].map(() => (cpu ? { on: true, cpu: true, name: "Computer" } : { on: false }));
+        here.forEach((s, i) => (seats[cols[i]] = { on: true, cpu: false, name: s.name, id: s.id }));
+        if (room.lu) clearTimeout(room.lu.timer);
+        room.lu = { st: LR.create(seats), timer: null, busy: 0 };
+        room.phase = "playing";
+        luBroadcast(room, { kind: "start" });
+        toAll(room, boardMsg(room));
+        return luPlan(room, 900);
+      }
+      case "lroll":
+      case "lmove": {
+        const L = room.lu;
+        if (room.game !== "ludo" || !L || L.st.over) return;
+        const st = L.st;
+        if (st.players[st.turn].id !== seat.id || Date.now() < L.busy) return;
+        if (m.t === "lroll") return st.rolled ? undefined : luRoll(room);
+        if (!st.rolled || !LR.movable(st, st.turn).includes(m.k)) return;
+        return luMove(room, m.k);
+      }
+      case "llobby": {
+        if (room.game !== "ludo" || seat.id !== room.hostId) return;
+        if (room.lu) clearTimeout(room.lu.timer);
+        room.lu = null;
+        room.phase = "lobby";
+        luBroadcast(room, null);
+        return toAll(room, boardMsg(room));
+      }
+
+      // ---- Bingo ----
+      case "bstart": {
+        if (room.game !== "bingo" || seat.id !== room.hostId) return;
+        if (room.bg && !room.bg.over) return fail("A game is already on.");
+        const mode = m.mode === "turns" ? "turns" : "classic";
+        const caller = mode === "turns" ? "turns" : m.caller === "master" ? "master" : "auto";
+        const here = seated(room).filter((s) => s.ws);
+        // the Bingo master calls the numbers and doesn't play a card
+        const players = here.filter((s) => caller !== "master" || s.id !== seat.id);
+        if (caller === "turns" && players.length < 2) return fail("Taking turns needs at least two players.");
+        if (!players.length) return fail("The Bingo master needs at least one player.");
+        const cards = BR.deal(mode, players.length, rand);
+        const order = players.map((s) => s.id);
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = randInt(i + 1);
+          [order[i], order[j]] = [order[j], order[i]];
+        }
+        if (room.bg) clearTimeout(room.bg.timer);
+        const names = {};
+        for (const s of players) names[s.id] = s.name;
+        room.bg = {
+          mode, caller, speed: [3, 5, 8].includes(m.speed) ? m.speed : 5, called: [], order, turn: -1, winners: [], over: false,
+          master: caller === "master" ? seat.id : null, cards: Object.fromEntries(players.map((s, i) => [s.id, cards[i]])), names, timer: null,
+          round: (room.bg ? room.bg.round : 0) + 1,
+        };
+        room.phase = "playing";
+        toAll(room, boardMsg(room));
+        if (caller === "turns") bgNextTurn(room);
+        else if (caller === "auto") room.bg.timer = setTimeout(() => bgAuto(room), 2500);
+        return bgSend(room);
+      }
+      case "bcall": {
+        const b = room.bg;
+        if (room.game !== "bingo" || !b || b.over) return;
+        if (b.caller === "master" && seat.id === b.master) return bgCall(room, BR.draw(b.called, "classic", rand));
+        if (b.caller === "turns" && b.order[b.turn] === seat.id) {
+          const n = num(m.n, 1, 25);
+          if (b.called.includes(n)) return;
+          return bgCall(room, n);
+        }
+        return;
+      }
+      case "bclaim": {
+        const b = room.bg;
+        if (room.game !== "bingo" || !b || b.mode !== "classic" || !b.cards[seat.id]) return;
+        // two people with a line on the same ball share the win
+        if (b.over && !(b.wonCalls === b.called.length && Date.now() - b.wonAt < 4000)) return;
+        if (!BR.hasBingo(b.cards[seat.id], b.called, "classic")) return send(ws, { t: "bnot" });
+        return bgWin(room, [seat.id]);
+      }
+      case "blobby": {
+        if (room.game !== "bingo" || seat.id !== room.hostId) return;
+        if (room.bg) clearTimeout(room.bg.timer);
+        room.bg = null;
+        room.phase = "lobby";
+        toAll(room, boardMsg(room));
+        return bgSend(room);
+      }
+
+      // ---- friends room: the host changes the games, or takes everyone back to the room ----
+      case "setlist": {
+        if (room.game !== "party" || seat.id !== room.hostId) return;
+        if (room.stage.i >= 0 && room.stage.i < room.list.length) return fail("Finish this game first.");
+        const list = cleanList(m.list);
+        if (!list.length) return;
+        room.list = list;
+        room.notes = cleanNotes(m.notes, list.length);
+        room.stage = { i: -1, code: null };
+        for (const s of seated(room)) s.scores = {};
+        toAll(room, { t: "plist", list: room.list, notes: room.notes, stage: room.stage });
+        return toAll(room, boardMsg(room));
+      }
+      case "reset": {
+        if (room.game !== "party" || seat.id !== room.hostId) return;
+        room.stage = { i: -1, code: null };
+        for (const s of seated(room)) s.scores = {};
+        toAll(room, { t: "stage", stage: room.stage });
+        return toAll(room, boardMsg(room));
       }
 
       // ---- game night ----
@@ -349,6 +624,16 @@ function connect(ws) {
           toAll(room, boardMsg(room));
           finishRound(room);
           if (room.game === "imposter") impMaybeReveal(room);
+          if (room.game === "ludo" && room.lu && !room.lu.st.over) {
+            const p = room.lu.st.players.find((x) => x.id === seat.id);
+            if (p) {
+              p.cpu = true;
+              p.name += " (left)";
+              luBroadcast(room, null);
+              if (room.lu.st.players[room.lu.st.turn] === p) luPlan(room, 300);
+            }
+          }
+          if (room.game === "bingo" && room.bg && !room.bg.over && room.bg.caller === "turns" && room.bg.order[room.bg.turn] === seat.id) bgNextTurn(room), bgSend(room);
         } else {
           room.seats[room.seats.indexOf(seat)] = null;
           toAll(room, boardMsg(room));
@@ -364,6 +649,15 @@ function connect(ws) {
     if (!room || !seat || seat.ws !== ws) return;
     seat.ws = null;
     toAll(room, boardMsg(room));
+    // a dropped player's turn is played for them
+    if (room.game === "ludo" && room.lu && !room.lu.st.over && room.lu.st.players[room.lu.st.turn].id === seat.id) luPlan(room, 2500);
+    if (room.game === "bingo" && room.bg && !room.bg.over && room.bg.caller === "turns" && room.bg.order[room.bg.turn] === seat.id) {
+      const b = room.bg;
+      clearTimeout(b.timer);
+      b.turn = (b.turn - 1 + b.order.length) % b.order.length;
+      bgNextTurn(room);
+      bgSend(room);
+    }
     if (!seated(room).some((s) => s.ws)) room.emptySince = Date.now();
   }
   return { message, close };
@@ -373,6 +667,8 @@ function sweep() {
   const now = Date.now();
   for (const [code, room] of rooms) {
     if (room.emptySince && now - room.emptySince > 20 * 60_000) {
+      if (room.lu) clearTimeout(room.lu.timer);
+      if (room.bg) clearTimeout(room.bg.timer);
       rooms.delete(code);
       continue;
     }

@@ -2212,6 +2212,8 @@
       const a2 = el("div", "wp-actions");
       a2.append(btn(r.players.length < 2 ? "Start (you can play solo too)" : `Start the march · ${r.players.length} warriors`, "primary", () => mpSend({ t: "start" })));
       card.append(a2);
+      // in a friends room the march starts by itself once everyone is here
+      if (window.Party) window.Party.autoStart("warpath", r.players.filter((p) => p.connected).length, () => mpSend({ t: "start" }));
     } else card.append(el("p", "wp-sub center", "Waiting for the host to start…"));
     const st = el("p", "wp-status");
     st.id = "wpStatus";
