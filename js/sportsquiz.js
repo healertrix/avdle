@@ -1047,6 +1047,7 @@
       };
     }
     function roomStart(r) {
+      if (window.Party) window.Party.began(cfg.id);
       const settings = { ...cfg.rules.defaults, playerLevel: "1", ...(r.opts || {}) };
       const rand = seededRand(String(r.seed));
       const order = QS.filter((q) => !q.person);
@@ -1235,6 +1236,14 @@
       });
       box.append(ol);
       const acts = el("div", "sq-row");
+      if (window.Party && window.Party.inRoom(cfg.id)) {
+        const back = el("button", "sq-btn primary", "Back to the room");
+        back.type = "button";
+        back.addEventListener("click", () => window.Party.back());
+        acts.append(back);
+        box.append(acts);
+        return setPanel(box);
+      }
       const leave = el("button", "sq-btn", "Leave room");
       leave.type = "button";
       leave.addEventListener("click", () => (rLeave(), showStart()));

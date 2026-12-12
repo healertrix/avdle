@@ -389,6 +389,7 @@
     }
     // ---- party ----
     if (m.t === "start" && party()) {
+      if (window.Party) window.Party.began("kbc");
       NET.round = { seed: m.seed, mode: m.mode, round: m.round };
       NET.results = null;
       stopWatching();
@@ -1336,7 +1337,8 @@
       ol.append(li);
     });
     b.append(ol);
-    if (isHost()) {
+    if (window.Party && window.Party.inRoom("kbc")) b.append(row(button("Back to the room  →", "gold big", () => window.Party.back())));
+    else if (isHost()) {
       const again = button("Play another round  →", "gold big", () => netSend({ t: "start", mode }));
       b.append(row(button("Leave", "", () => close(true)), button("Back to the room", "", () => netSend({ t: "lobby" })), again));
     } else b.append(el("p", "kbc-p small center", `Waiting for ${nameOf(NET.host)} to start the next round…`), row(button("Leave the room", "", () => close(true))));

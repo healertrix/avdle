@@ -2032,7 +2032,10 @@
       const mine = m.players && m.players.find((p) => p.id === (m.you || MP.me));
       if (m.you) MP.me = m.you;
       if (mine && mine.empire && mine.empire !== G.empire) setEmpire(mine.empire);
-      if (m.state === "round" && (!prev || prev.state !== "round" || (m.round === 0 && MP.shownRound > 0))) newRoomGame();
+      if (m.state === "round" && (!prev || prev.state !== "round" || (m.round === 0 && MP.shownRound > 0))) {
+        if (window.Party) window.Party.began("warpath");
+        newRoomGame();
+      }
       if (G.busy) return updateNextButton(); // let the fight and the answer card finish first
       mpRender();
     }
@@ -2243,7 +2246,8 @@
     card.append(ol, el("p", "wp-sub", monumentSummary()));
     const acts = el("div", "wp-actions");
     const hostP = r.players.find((p) => p.id === r.host);
-    if (r.host === MP.me) acts.append(btn("Play again ▶", "primary", () => mpSend({ t: "start" })), btn("Change the rules", "", () => mpSend({ t: "lobby" })));
+    if (window.Party && window.Party.inRoom("warpath")) acts.append(btn("Back to the room", "primary", () => window.Party.back()));
+    else if (r.host === MP.me) acts.append(btn("Play again ▶", "primary", () => mpSend({ t: "start" })), btn("Change the rules", "", () => mpSend({ t: "lobby" })));
     else acts.append(el("span", "wp-sub", `Waiting for ${hostP ? hostP.name : "the host"} to start the next game.`));
     acts.append(
       btn("Leave room", "ghost", async () => {

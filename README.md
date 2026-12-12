@@ -33,13 +33,15 @@ The 3,394 people come from Wikidata (CC0). Each one has a birth place and a deat
 
 ## Play with friends
 
-Every room starts the same way, whatever you pick: tick one or more quiz games (Maple, Lifle, Warpath, Crorepati, Cricketle, Footble; several play one after another with an overall scoreboard), or one party game (Imposter, Ludo or Bingo, always on its own). Set each game up, then **Create room**. The room screen (`js/party.js`) is the same for all of them: the code, **Copy link** (`?party=CODE`), **Edit options** for the host, who's in, and **Start**. Each game then opens its own room for everyone and starts by itself once all the players have arrived. The room is on the relay (`server/kbc-rooms.js`).
+Every room is one page (`js/party.js`), before, between and after games: the code and **Copy link** (`?party=CODE`), who's in and who's ready, and the games. The host picks the games and their options right on that page (one or more quiz games, played one after another with an overall scoreboard, or one party game: Imposter, Ludo or Bingo); everyone else sees what's picked and taps **I'm ready**. The host starts once everyone is ready. Each game opens its own room behind a "starting" screen and begins by itself once all the players are in; when it ends, everyone is back on the room page with the results, ready to go again. Friends with a code can also join from the **Join a room** card on home. The room is on the relay (`server/kbc-rooms.js`).
 
 - **Imposter**: the server picks the word and the imposters (Auto is one, two from 6 players, three from 10). The imposter gets a hint word close to the secret (`data/imposter-hints.js`, one for each of the 1,235 words), never the category.
 - **Ludo** (up to 4 phones): the server rolls the die and holds the board (`js/ludo-rules.js`, shared with the one-device game). The computer can play the empty colours, and plays for anyone who drops out or goes quiet for 30 seconds.
 - **Bingo** (`js/bingo.js`, rules in `js/bingo-rules.js`): every card is different. An automatic caller (a ball every 3, 5 or 8 seconds), the host as Bingo master (calls, doesn't play), or **take turns**: cards of 1 to 25, each player cuts a number for everyone, five lines (B-I-N-G-O) wins. In the 75-ball games you press BINGO! and the server checks your line; the winner's name goes up on every screen.
 
 **Settings** (☰ → Settings, or the small sliders next to Surprise me): mute every game, and choose which games Surprise me picks from.
+
+**Search** (🔍 in the top bar, or the / key; on phones it replaces the ☰ menu): type a game or a setting ("ludo", "download", "mute", "join") and it takes you there and lights it up.
 
 The map rooms (Maple, Lifle):
 

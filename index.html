@@ -20,7 +20,7 @@
   <link rel="stylesheet" href="css/warpath.css?v=12">
   <link rel="stylesheet" href="css/kbc.css?v=10">
   <link rel="stylesheet" href="css/sports.css?v=9">
-  <link rel="stylesheet" href="css/home.css?v=8">
+  <link rel="stylesheet" href="css/home.css?v=9">
   <link rel="stylesheet" href="css/games.css?v=4">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,6 +38,9 @@
 
   <div id="app">
     <header class="topbar" id="topbar">
+      <button class="icon-btn search-btn" id="searchBtn" aria-label="Search games and settings" title="Search (/)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>
+      </button>
       <button class="icon-btn" id="menuBtn" aria-label="Menu" title="Menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
       </button>
@@ -211,6 +214,21 @@
           </button>
 
           <!-- Maple: the explorer's chart -->
+          <!-- Join a room: a friend sent you a code -->
+          <div class="tile gt gt-join" id="joinTile">
+            <span class="gt-art-box" aria-hidden="true">
+              <span class="jt-art"><b>J</b><b>O</b><b>I</b><b>N</b></span>
+            </span>
+            <span class="gt-body">
+              <span class="tile-eyebrow">Got a code from a friend?</span>
+              <span class="tile-name">Join a room</span>
+              <form class="jt-form" id="joinTileForm" autocomplete="off">
+                <input id="joinTileCode" maxlength="4" placeholder="CODE" autocapitalize="characters" spellcheck="false" aria-label="Room code" enterkeyhint="go">
+                <button class="btn primary" type="submit">Join</button>
+              </form>
+              <button class="link-btn jt-make" id="joinTileMake" type="button">or make a room →</button>
+            </span>
+          </div>
           <button class="tile gt gt-maple" id="playMaple">
             <span class="gt-art-box" aria-hidden="true">
               <svg class="gt-art" viewBox="0 0 220 120" preserveAspectRatio="xMidYMid slice">
@@ -607,6 +625,16 @@
       </form>
     </dialog>
 
+    <!-- Search: find any game, setting or action -->
+    <dialog id="searchDlg" class="search-dlg" aria-label="Search">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>
+        <input id="searchInput" type="search" placeholder="Search games and settings: ludo, download, mute…" autocomplete="off" spellcheck="false" enterkeyhint="go">
+        <button class="search-x" type="button" id="searchClose" aria-label="Close">Esc</button>
+      </div>
+      <ul class="search-list" id="searchList" role="listbox"></ul>
+    </dialog>
+
     <div class="toast" id="toast" role="status"></div>
 
     <!-- Warpath: guess the year (its own screen, its own war rooms) -->
@@ -646,9 +674,9 @@
   <script src="js/people.js?v=9"></script>
   <script src="data/events.js?v=4"></script>
   <script src="js/warpath.js?v=4"></script>
-  <script src="js/app.js?v=26"></script>
+  <script src="js/app.js?v=27"></script>
   <script src="js/warpath-empires.js?v=2"></script>
-  <script src="js/warpath-ui.js?v=17"></script>
+  <script src="js/warpath-ui.js?v=18"></script>
   <script src="data/kbc.js?v=3"></script>
   <script src="data/kbc-more.js?v=1"></script>
   <script src="data/kbc-more2.js?v=1"></script>
@@ -666,7 +694,7 @@
   <script src="js/kbc-portrait.js?v=2"></script>
   <script src="js/kbc-fx.js?v=5"></script>
   <script src="js/kbc-sound.js?v=5"></script>
-  <script src="js/kbc.js?v=12"></script>
+  <script src="js/kbc.js?v=13"></script>
   <script src="data/cricket.js?v=5"></script>
   <script src="data/football.js?v=2"></script>
   <script src="data/cricket-more.js?v=2"></script>
@@ -676,19 +704,20 @@
   <script src="data/teams.js?v=1"></script>
   <script src="data/football-more.js?v=1"></script>
   <script src="data/footballers.js?v=1"></script>
-  <script src="js/sportsquiz.js?v=11"></script>
+  <script src="js/sportsquiz.js?v=12"></script>
   <script src="js/cricket3d.js?v=4"></script>
   <script src="js/cricketle.js?v=6"></script>
   <script src="js/football3d.js?v=1"></script>
   <script src="js/footble.js?v=6"></script>
   <script src="data/imposter-words.js?v=2"></script>
   <script src="data/imposter-hints.js?v=2"></script>
-  <script src="js/imposter.js?v=4"></script>
+  <script src="js/imposter.js?v=5"></script>
   <script src="js/ludo-rules.js?v=1"></script>
-  <script src="js/ludo.js?v=3"></script>
+  <script src="js/ludo.js?v=4"></script>
   <script src="js/bingo-rules.js?v=1"></script>
-  <script src="js/bingo.js?v=2"></script>
-  <script src="js/party.js?v=2"></script>
+  <script src="js/bingo.js?v=3"></script>
+  <script src="js/party.js?v=3"></script>
+  <script src="js/search.js?v=1"></script>
   <script src="js/offline.js?v=5"></script>
   <script src="js/native.js?v=4"></script>
 </body>

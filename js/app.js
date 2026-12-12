@@ -1481,7 +1481,7 @@
     $("#lobbyJoin").hidden = false;
     $("#lobbyRoom").hidden = true;
     $("#mpBack").hidden = false;
-    $("#mpBack").textContent = EDIT ? "← Back to the room" : "← Back to home";
+    $("#mpBack").textContent = "← Back to home";
     $("#mpStatus").textContent = "";
     $("#mpOffline").hidden = canMulti;
     $("#mpCreate").disabled = $("#mpJoin").disabled = !canMulti;
@@ -1561,14 +1561,18 @@
   };
   const AVDLE_CATS = { maple: ["places"], lifle: ["people"], dates: ["years"] };
   const GAME_NAME = { ...Object.fromEntries(LOBBY_GAMES.map((x) => [x[0], x[2]])), dates: "Dates" };
-  let EDIT = null; // the host editing a room's games: { list, cb }
+  // the friends room page hosts the same picker: { list, games, sets, onChange, last }
+  let ROOMPICK = null;
   const lobbyPicked = () => {
-    if (EDIT) return EDIT.list;
+    if (ROOMPICK) return ROOMPICK.list;
     const l = store.get("lobbyGames", [store.get("lobbyGame", "maple")]).filter((g) => GAME_NAME[g] && g !== "dates");
     const g = l.find((x) => GROUP.has(x));
     return g ? [g] : l.length ? l : ["maple"];
   };
-  const setPicked = (l) => (EDIT ? (EDIT.list = l) : store.set("lobbyGames", l));
+  const setPicked = (l) => {
+    store.set("lobbyGames", l);
+    if (ROOMPICK) ROOMPICK.list = l;
+  };
   // one line per game for the room screen: what the host picked
   function lobbyNote(g) {
     const T = (t) => (t ? `${t} s a question` : "no clock");
@@ -1747,7 +1751,7 @@
   }
   function drawLobby() {
     const picked = lobbyPicked();
-    const list = $("#lobbyGames");
+    const list = ROOMPICK ? ROOMPICK.games : $("#lobbyGames");
     list.replaceChildren();
     for (const grp of [false, true]) {
       list.append(el("p", "lg-group", grp ? "Party games · one at a time" : "Quiz games · tick one or more"));
@@ -1777,13 +1781,11 @@
       }
     }
     const many = picked.length > 1;
-    $("#lobbyLede").textContent = many
+    const lede = many
       ? `${picked.map((g) => GAME_NAME[g]).join(", then ")}: one room, one game after another. The winner of each game gets the most points.`
       : LOBBY_LEDE[picked[0]];
-    $("#mpCreate").textContent = EDIT ? "Save changes" : "Create room";
-    $("#lobbyName").hidden = $("#lobbyJoinRow").hidden = $("#lobbyOr").hidden = !!EDIT;
-    $("#lobbyTitle").textContent = EDIT ? "Edit the room" : "Pick a game";
-    const box = $("#createSettings");
+    if (!ROOMPICK) $("#lobbyLede").textContent = lede;
+    const box = ROOMPICK ? ROOMPICK.sets : $("#createSettings");
     box.replaceChildren();
     for (const g of picked) {
       const sec = el("section", "lobby-sec");
@@ -1796,6 +1798,16 @@
       sec.append(head, body);
       gameSettings(body, g);
       box.append(sec);
+    }
+    // in a room: everyone sees what the host picked, as soon as it changes
+    if (ROOMPICK) {
+      box.prepend(el("p", "lobby-note", lede));
+      const notes = picked.map(lobbyNote);
+      const key = JSON.stringify([picked, notes]);
+      if (key !== ROOMPICK.last) {
+        ROOMPICK.last = key;
+        ROOMPICK.onChange(picked.slice(), notes);
+      }
     }
   }
 
@@ -1840,18 +1852,11 @@
     const api = window.SportsQuiz && window.SportsQuiz.games[g];
     if (api && api.exit) api.exit();
   }
-  // the host edits a friends room's games: the same picker, with Save instead of Create
-  function editRoom(list, cb) {
-    EDIT = { list: list.filter((g) => GAME_NAME[g] && g !== "dates"), cb };
-    if (!EDIT.list.length) EDIT.list = ["maple"];
-    showLobby();
-  }
-  function endEdit(save) {
-    const e = EDIT;
-    EDIT = null;
-    $("#lobby").hidden = true;
-    showHome();
-    if (e) e.cb(save ? e.list : null, save ? e.list.map(lobbyNote) : null);
+  // the friends room page: the host picks games and options there (js/party.js gives the boxes)
+  function roomPicker(games, sets, list, onChange) {
+    const l = list.filter((g) => GAME_NAME[g] && g !== "dates");
+    ROOMPICK = { list: l.length ? l : ["maple"], games, sets, onChange, last: JSON.stringify([list, null]) };
+    drawLobby();
   }
   // Play with friends with one game ticked (from inside Ludo, Bingo or Imposter)
   window.openFriends = (g) => {
@@ -1859,7 +1864,9 @@
     navigate(() => showLobby());
   };
   window.PartyGames = {
-    open: openGameRoom, exit: exitGameRoom, edit: editRoom, home: () => showHome(),
+    // the fewest people each game can start with
+    min: (g) => (g === "imposter" ? 3 : g === "kbc" || g === "cricketle" || g === "footble" ? 2 : g === "bingo" ? (bingoRoom().mode === "turns" || bingoRoom().caller === "master" ? 2 : 1) : g === "ludo" ? (store.get("ludoRoom", { cpu: true }).cpu ? 1 : 2) : 1),
+    open: openGameRoom, exit: exitGameRoom, picker: roomPicker, pickerDone: () => (ROOMPICK = null), home: () => showHome(),
     name: (g) => GAME_NAME[g], icon: (g) => (LOBBY_GAMES.find((x) => x[0] === g) || [, "📅"])[1],
   };
 
@@ -1891,18 +1898,21 @@
     });
   }
   $("#mpCreate").addEventListener("click", () => {
-    if (EDIT) return endEdit(true);
     if (!canMulti) return toast("Rooms need the Avdle server.");
     mpName();
     const picked = lobbyPicked();
     $("#mpStatus").textContent = "Making your room…";
     window.Party && window.Party.create(picked, picked.map(lobbyNote));
   });
-  $("#mpJoin").addEventListener("click", async () => {
-    const code = $("#mpCode").value.trim().toUpperCase();
+  $("#mpJoin").addEventListener("click", () => {
+    mpName();
+    joinAny($("#mpCode").value);
+  });
+  // join any room by its code (the Join box, and the Join a room card on home)
+  async function joinAny(raw) {
+    const code = String(raw || "").trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(code)) return toast("Room codes are 4 letters.");
     if (!canMulti) return toast("Rooms need the Avdle server.");
-    mpName();
     $("#mpStatus").textContent = "Finding the room…";
     const [k, a] = await Promise.all([probe("/ws-kbc", code), probe("/ws", code)]);
     $("#mpStatus").textContent = "";
@@ -1914,7 +1924,20 @@
     if (a === "warpath") return openGameRoom("warpath", code);
     if (a) return openGameRoom("maple", code); // a map room: its own settings say what it plays
     toast("No room with that code. Check it and try again.");
+  }
+  // the Join a room card: no username yet? ask for one first, on the Play with friends screen
+  $("#joinTileForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const code = $("#joinTileCode").value.trim().toUpperCase();
+    if (!/^[A-Z]{4}$/.test(code)) {
+      $("#joinTileCode").focus();
+      return toast("Type the 4-letter code your friend sent.");
+    }
+    if (!(PF && PF.name())) return navigate(() => showLobby(code));
+    joinAny(code);
   });
+  $("#joinTileCode").addEventListener("input", (e) => (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, "")));
+  $("#joinTileMake").addEventListener("click", () => navigate(() => showLobby()));
   $("#mpCode").addEventListener("keydown", (ev) => ev.key === "Enter" && $("#mpJoin").click());
   $("#mpName").addEventListener("keydown", (ev) => ev.key === "Enter" && ($("#mpCode").value ? $("#mpJoin") : $("#mpCreate")).click());
   $("#mpStart").addEventListener("click", () => mpSend({ t: "start" }));
@@ -2031,7 +2054,7 @@
     mpLeave(false);
     showHome();
   });
-  $("#mpBack").addEventListener("click", () => (EDIT ? endEdit(false) : showHome()));
+  $("#mpBack").addEventListener("click", showHome);
 
   function mpLeave(silent) {
     mpSend({ t: "leave" });
@@ -2057,6 +2080,7 @@
   // revealed on the map at the end.
   function mpRound() {
     const r = MP.room;
+    if (window.Party) window.Party.began();
     if (r.kind === "people") return mpPersonRound();
     if (r.kind === "year") return mpYearRound();
     const p = E.BY_PROMPT[r.promptId];
@@ -2189,12 +2213,15 @@
       showReview(Math.max(0, placeRounds.indexOf(round)));
     };
     if (placeRounds.length) btn(placeRounds.length === items.length ? "See all answers on the map" : "See the place answers on the map", true, () => openReview(placeRounds[0]));
-    if (r.host === MP.me) btn("Rematch", !placeRounds.length, () => mpSend({ t: "start" }));
-    btn("Leave room", false, () => {
-      mpLeave(false);
-      showHome();
-    });
-    if (r.host !== MP.me) actions.append(el("span", "small", "The host can start a rematch."));
+    if (window.Party && window.Party.inRoom()) btn("Back to the room", !placeRounds.length, () => window.Party.back());
+    else {
+      if (r.host === MP.me) btn("Rematch", !placeRounds.length, () => mpSend({ t: "start" }));
+      btn("Leave room", false, () => {
+        mpLeave(false);
+        showHome();
+      });
+      if (r.host !== MP.me) actions.append(el("span", "small", "The host can start a rematch."));
+    }
 
     // per-question recap, each can be opened on the map
     const rounds = $("#mpOverRounds");
@@ -2872,6 +2899,15 @@
     }
   }
   $("#setMute").addEventListener("change", (e) => setSound(!e.target.checked));
+  // for the search (js/search.js): go home, open Settings, the profile, how to play
+  window.AvdleUI = {
+    home: () => new Promise((res) => navigate(() => (showHome(), res()))),
+    onHome: () => !$("#home").hidden,
+    settings: (surprise) => showSettings(surprise),
+    profile: () => showProfile(),
+    help: () => showHowTo(currentHowTo()),
+    friends: () => navigate(() => showLobby()),
+  };
   $("#surpriseSet").addEventListener("click", () => showSettings(true));
   $("#profileDlg").addEventListener("close", () => {
     if (!PF) return;

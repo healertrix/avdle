@@ -78,6 +78,7 @@ const players = (room) =>
     // party progress: which question, money won so far, and how it ended
     i: s.i || 0, won: s.won || 0, status: s.status || "lobby",
     scores: room.game === "party" ? s.scores || {} : undefined,
+    ready: room.game === "party" ? !!s.ready || s.id === room.hostId : undefined,
     voted: room.game === "imposter" && room.imp && !room.imp.revealed ? !!(room.imp.votes && room.imp.votes[s.id]) : undefined,
     inRound: room.game === "imposter" && room.imp ? room.imp.dealt.includes(s.id) : undefined,
   }));
@@ -323,7 +324,7 @@ function connect(ws) {
         room.list = cleanList(m.list);
         room.notes = cleanNotes(m.notes, room.list.length);
         if (!room.list.length) return fail("Pick at least one game.");
-        room.stage = { i: -1, code: null };
+        room.stage = { i: -1, code: null, run: 0 };
       }
       rooms.set(room.code, room);
       return welcome();
@@ -514,20 +515,38 @@ function connect(ws) {
       // ---- friends room: the host changes the games, or takes everyone back to the room ----
       case "setlist": {
         if (room.game !== "party" || seat.id !== room.hostId) return;
+        // the host changes the games between games; a different game means everyone readies up again
         if (room.stage.i >= 0 && room.stage.i < room.list.length) return fail("Finish this game first.");
         const list = cleanList(m.list);
         if (!list.length) return;
+        if (list.join() !== room.list.join()) for (const s of seated(room)) s.ready = false;
         room.list = list;
         room.notes = cleanNotes(m.notes, list.length);
-        room.stage = { i: -1, code: null };
-        for (const s of seated(room)) s.scores = {};
         toAll(room, { t: "plist", list: room.list, notes: room.notes, stage: room.stage });
+        return toAll(room, boardMsg(room));
+      }
+      case "ready": {
+        if (room.game !== "party") return;
+        seat.ready = !!m.v;
+        return toAll(room, boardMsg(room));
+      }
+      case "pstart": {
+        // the host starts a new run of the games once everyone here is ready
+        if (room.game !== "party" || seat.id !== room.hostId) return;
+        const waiting = seated(room).filter((s) => s.ws && s.id !== room.hostId && !s.ready);
+        if (waiting.length) return fail(`Waiting for ${waiting.map((s) => s.name).join(", ")} to be ready.`);
+        room.stage = { i: 0, code: null, run: (room.stage.run || 0) + 1 };
+        for (const s of seated(room)) {
+          s.scores = {};
+          s.ready = false;
+        }
+        toAll(room, { t: "stage", stage: room.stage });
         return toAll(room, boardMsg(room));
       }
       case "reset": {
         if (room.game !== "party" || seat.id !== room.hostId) return;
-        room.stage = { i: -1, code: null };
-        for (const s of seated(room)) s.scores = {};
+        room.stage = { i: -1, code: null, run: room.stage.run || 0 };
+        for (const s of seated(room)) s.ready = false;
         toAll(room, { t: "stage", stage: room.stage });
         return toAll(room, boardMsg(room));
       }
@@ -537,7 +556,7 @@ function connect(ws) {
         // the host moves everyone to game i, then shares that game's room code once it's made
         if (room.game !== "party" || seat.id !== room.hostId) return;
         const i = num(m.i, -1, room.list.length);
-        if (i !== room.stage.i) room.stage = { i, code: null };
+        if (i !== room.stage.i) room.stage = { i, code: null, run: room.stage.run || 0 };
         else if (typeof m.code === "string" && /^[A-Z]{4}$/.test(m.code)) room.stage.code = m.code;
         else return;
         return toAll(room, { t: "stage", stage: room.stage });

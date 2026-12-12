@@ -355,7 +355,8 @@
     box.append(word, el("h2", "bg-win-name", iWon && names.length === 1 ? "You win!" : `${names.join(" & ")} ${names.length > 1 ? "share it!" : "wins!"}`));
     box.append(el("p", "bg-win-sub", `after ${V.called.length} ${V.mode === "turns" ? "numbers" : "balls"}`));
     const row = el("div", "bg-row");
-    if (N.me === N.host) row.append(button("Back to the room", "", () => send({ t: "blobby" })), button("Play again", "primary", () => startOnline()));
+    if (window.Party && window.Party.inRoom("bingo")) row.append(button("Back to the room", "primary", () => window.Party.back()));
+    else if (N.me === N.host) row.append(button("Back to the room", "", () => send({ t: "blobby" })), button("Play again", "primary", () => startOnline()));
     else row.append(el("p", "bg-wait", "The host can start another game."));
     row.append(button("See the card", "ghost", () => (winEl.hidden = true)));
     box.append(row);
@@ -456,6 +457,7 @@
         lastSeen = Math.max(0, m.g.called.length - 1);
         shownWin = "";
       }
+      if (window.Party) window.Party.began("bingo");
       V = m.g;
       V.turnEnds = Date.now() + (V.turnIn || 0); // the server's clock may differ from this one
       card = m.card;

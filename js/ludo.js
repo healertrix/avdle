@@ -570,6 +570,7 @@
         return roomLobby();
       }
       if (!m.ev || m.ev.kind === "start" || !G) {
+        if (window.Party) window.Party.began("ludo");
         queue = [];
         modal.hidden = true;
         root.classList.remove("setup");
@@ -671,6 +672,12 @@
       again.type = "button";
       again.addEventListener("click", showSetup);
       row.append(again);
+    } else if (window.Party && window.Party.inRoom("ludo")) {
+      home.hidden = true;
+      const back = el("button", "lu-btn primary", "Back to the room");
+      back.type = "button";
+      back.addEventListener("click", () => window.Party.back());
+      row.append(back);
     } else if (isHost()) {
       const again = el("button", "lu-btn primary", "Play again");
       again.type = "button";

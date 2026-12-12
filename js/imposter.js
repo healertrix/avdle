@@ -471,6 +471,7 @@
       return paint();
     }
     if (m.t === "icard") {
+      if (window.Party) window.Party.began("imposter");
       N.card = m.out ? null : m;
       N.rev = m.revealed || null;
       N.voted = null;
@@ -583,8 +584,9 @@
     const caught = voted != null && v.imposters.some((x) => x.id === top.id);
     const card = revealCard({ word: v.word, hint: v.hint, imposters: v.imposters.map((x) => x.name), caught, voted, votes: v.votes });
     if (tie) card.prepend(el("p", "im-verdict", "A tie: nobody was voted out."));
-    if (isHost()) card.append(row(button("Back to the room", "", () => ((N.card = null), (N.rev = null), lobby())), button("Next round", "primary", () => send({ t: "istart", cats: (onlineSet || SET()).cats, imposters: (onlineSet || SET()).imposters, hint: (onlineSet || SET()).hint }))));
-    else card.append(el("p", "im-wait", "The host deals the next round."));
+    const inRoom = window.Party && window.Party.inRoom("imposter");
+    if (isHost()) card.append(row(button("Back to the room", "", () => (inRoom ? window.Party.back() : ((N.card = null), (N.rev = null), lobby()))), button("Next round", "primary", () => send({ t: "istart", cats: (onlineSet || SET()).cats, imposters: (onlineSet || SET()).imposters, hint: (onlineSet || SET()).hint }))));
+    else card.append(el("p", "im-wait", "The host deals the next round."), ...(inRoom ? [button("Back to the room", "ghost", () => window.Party.back())] : []));
     setStage(card);
   }
   function leave() {
