@@ -183,7 +183,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ps[0].send({ t: "create", kind: "party", game: "imposter", name: "A" });
   const code = ps[0].last("joined").code;
   ps.slice(1).forEach((p, i) => p.send({ t: "join", code, game: "imposter", name: "B" + i }));
-  ps[0].send({ t: "istart", imposters: 0, hint: true });
+  ps[0].send({ t: "istart", imposters: 1, hint: true, time: 90 });
+  ok(ps.every((p) => p.last("icard").talk > 85000 && p.last("icard").talk <= 90000), "Imposter: every phone gets the talking clock");
   const cards = ps.map((p) => p.last("icard"));
   const imps = cards.filter((c) => c.imposter);
   ok(imps.length === 1, "Imposter: one imposter for 4 players");
@@ -191,6 +192,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const crew = cards.find((c) => !c.imposter);
   ok(crew && crew.word && !crew.hint && !crew.cat, "Imposter: the crew see only the word");
   ok(HINTS[crew.word] === imps[0].hint, "Imposter: the hint belongs to the word");
+  ps[0].send({ t: "ireveal" });
+  ps[0].send({ t: "istart", imposters: 3, hint: true });
+  ok(ps.map((p) => p.last("icard")).filter((c) => c.imposter).length === 1, "Imposter: 3 asked for, 4 players: 1 plays");
 }
 
 // Ludo room: the host starts, the server rolls for the computer, people move from their phones

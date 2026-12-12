@@ -1593,7 +1593,7 @@
     }
     if (g === "imposter") {
       const s = imposterRoom();
-      return `${s.imposters > 1 ? `${s.imposters} imposters` : "1 imposter"} · ${s.hint ? "hint word for the imposter" : "no hint"} · ${s.cats.length} categories`;
+      return `${s.imposters > 1 ? `${s.imposters} imposters` : "1 imposter"} · ${s.time ? `${Math.floor(s.time / 60)}:${String(s.time % 60).padStart(2, "0")} to talk` : "no clock"} · ${s.hint ? "hint word for the imposter" : "no hint"} · ${s.cats.length} categories`;
     }
     if (g === "ludo") return store.get("ludoRoom", { cpu: true }).cpu ? "Computer plays empty colours" : "Only people";
     if (g === "bingo") {
@@ -1613,7 +1613,7 @@
   }
   const imposterRoom = () => {
     const W = window.IMPOSTER_WORDS || {};
-    const s = { imposters: 1, hint: true, cats: ["indians", "bollywood", "food", "movies"], ...store.get("imposterRoom", {}) };
+    const s = { imposters: 1, hint: true, time: 120, cats: ["indians", "bollywood", "food", "movies"], ...store.get("imposterRoom", {}) };
     if (!(s.imposters >= 1)) s.imposters = 1; // older saves had 0 = auto
     s.cats = s.cats.filter((k) => W[k]);
     if (!s.cats.length) s.cats = Object.keys(W).slice(0, 4);
@@ -1674,6 +1674,9 @@
       const IO = [[1, "1"], [2, "2", "5+ players"], [3, "3", "7+ players"]];
       lobbySeg(box, "Imposters", IO, s.imposters, (v) => put({ imposters: v }));
       customBox(box.lastChild.querySelector(".seg"), s.imposters, IO, 1, 10, "Number of imposters", (v) => put({ imposters: v }));
+      const TO = [[0, "No clock"], [60, "1 min"], [120, "2 min"], [180, "3 min"], [300, "5 min"]];
+      lobbySeg(box, "Talking time · seconds for custom", TO, s.time, (v) => put({ time: v }));
+      customBox(box.lastChild.querySelector(".seg"), s.time, TO, 10, 3600, "Talking time in seconds", (v) => put({ time: v }));
       lobbySeg(box, "Hint for the imposter", [[true, "Hint word", "A word close to the secret"], [false, "No hint", "Harder for the imposter"]], s.hint, (v) => put({ hint: v }));
       const w = el("div", "set-group");
       w.append(el("p", "set-label", `Words from · ${s.cats.length} of ${Object.keys(W).length}`));

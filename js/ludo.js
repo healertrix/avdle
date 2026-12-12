@@ -83,6 +83,7 @@
       <span class="lu-brand"><i class="lu-logo"><b></b><b></b><b></b><b></b></i>Ludo</span>
       <span class="lu-meta" data-meta></span>
       <span class="lu-turn" data-turn></span>
+      <button class="lu-x" type="button" data-testparty title="Test the winner's dance (temporary)">🐼 Test</button>
       <button class="lu-x" type="button" data-help aria-label="How to play">?</button>
       <button class="lu-x" type="button" data-exit>✕ <span>Exit</span></button>
     </header>
@@ -391,6 +392,67 @@
       setTimeout(() => t.classList.remove("cheer"), 900);
       await wait(reduced() ? 0 : 400);
     }
+    // the winner: a full celebration
+    if (ev.place === 1) await celebrate(G.players[ev.ci]);
+  }
+
+  // ---------- the winner's party: a dancing panda wearing a Ludo crown with their initial ----------
+  function fanfare() {
+    try {
+      if (JSON.parse(localStorage.getItem("longshot.settings") || "{}").sound !== true) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const a = (fanfare.ac = fanfare.ac || new AC());
+      if (a.state !== "running") a.resume();
+      [523, 659, 784, 1047, 784, 1047].forEach((f, i) => {
+        const t = a.currentTime + i * 0.14, o = a.createOscillator(), g = a.createGain();
+        o.type = "triangle";
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (i === 5 ? 0.6 : 0.2));
+        o.connect(g).connect(a.destination);
+        o.start(t);
+        o.stop(t + 0.65);
+      });
+    } catch {}
+  }
+  function celebrate(p) {
+    return new Promise((res) => {
+      const col = COLORS[p.ci];
+      const box = el("div", "lu-party c-" + col.id);
+      box.setAttribute("role", "status");
+      const conf = el("div", "lu-party-conf");
+      for (let i = 0; i < 60; i++) {
+        const c = el("i");
+        c.style.setProperty("--x", Math.random().toFixed(3));
+        c.style.setProperty("--d", (Math.random() * 2).toFixed(2) + "s");
+        c.style.setProperty("--h", ["#e0403a", "#2fa055", "#f2c230", "#2d6fd6", "#ffffff"][i % 5]);
+        c.style.setProperty("--r", Math.round(Math.random() * 360) + "deg");
+        conf.append(c);
+      }
+      const letter = [...String(p.name || col.name).trim()][0]?.toUpperCase() || "★";
+      const panda = el("div", "lu-panda");
+      panda.innerHTML = `
+        <div class="pd-crown"><svg viewBox="0 0 100 72" aria-hidden="true"><path class="cr" d="M6 66 12 16 32 40 50 4 68 40 88 16 94 66Z"/><rect class="cr-band" x="6" y="56" width="88" height="12" rx="3"/><circle class="gem" cx="12" cy="14" r="5"/><circle class="gem" cx="50" cy="4" r="5"/><circle class="gem" cx="88" cy="14" r="5"/></svg><b></b></div>
+        <div class="pd-head"><i class="ear l"></i><i class="ear r"></i><i class="patch l"><i></i></i><i class="patch r"><i></i></i><i class="nose"></i><i class="mouth"></i><i class="blush l"></i><i class="blush r"></i></div>
+        <div class="pd-body"><i class="arm l"></i><i class="arm r"></i><i class="belly"></i><i class="leg l"></i><i class="leg r"></i></div>`;
+      panda.querySelector(".pd-crown b").textContent = letter;
+      const text = el("div", "lu-party-text");
+      text.append(el("p", "lu-party-eyebrow", "Winner"), el("h2", "lu-party-name", `${p.name} wins!`), el("p", "lu-party-tap", "Tap to continue"));
+      box.append(conf, panda, text);
+      root.append(box);
+      fanfare();
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        box.classList.add("out");
+        setTimeout(() => box.remove(), 350);
+        res();
+      };
+      box.addEventListener("click", finish);
+      setTimeout(finish, reduced() ? 1800 : 5200);
+    });
   }
 
   // ---------- drawing ----------
@@ -720,6 +782,11 @@
     modal.hidden = false;
   }
   $("[data-help]").addEventListener("click", help);
+  // TEMPORARY: try the winner's dance without finishing a game (remove once it's approved)
+  $("[data-testparty]").addEventListener("click", () => {
+    const ci = Math.floor(Math.random() * 4);
+    celebrate({ ci, name: myName() || COLORS[ci].name });
+  });
 
   // ---------- leaving mid-game: ask in the game's own style ----------
   function askLeave() {

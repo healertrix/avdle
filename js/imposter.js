@@ -113,13 +113,11 @@
   function settingsUI(set, players, onChange) {
     const box = el("div", "im-settings");
     const max = Math.max(1, Math.min(3, Math.floor((players - 1) / 2)));
-    if (set.imposters > max) set.imposters = max;
+
     // 1, 2, 3 or your own number; more imposters need more players (fewer than half can be imposters)
     const f1 = el("div", "im-field");
-    const pick = (v) => {
-      if (v > max) return toastIm(`${v} imposters need at least ${needFor(v)} players.`);
-      onChange({ ...set, imposters: v });
-    };
+    // pick any number; with too few players the round deals as many as the group allows
+    const pick = (v) => onChange({ ...set, imposters: v });
     f1.append(el("p", "im-label", "Imposters"), seg([1, 2, 3].map((n) => [n, String(n), n > max ? `${needFor(n)}+ players` : ""]), set.imposters, pick));
     const own = el("div", "im-own-time" + (set.imposters > 3 ? " on" : ""));
     const num = el("input", "im-input im-num");
@@ -134,8 +132,9 @@
       const v = Math.max(1, Math.min(10, Math.round(+num.value || 0)));
       if (v) pick(v);
     });
-    own.append(el("small", null, set.imposters > 3 ? `Custom: ${set.imposters} imposters` : `Or your own number (up to ${max} for ${players} players)`), num);
+    own.append(el("small", null, set.imposters > 3 ? `Custom: ${set.imposters} imposters` : "Or your own number"), num);
     f1.append(own);
+    if (set.imposters > max) f1.append(el("p", "im-warn", `${set.imposters} imposters need at least ${needFor(set.imposters)} players. With ${players}, ${max === 1 ? "1 imposter plays" : `${max} imposters play`} until more join.`));
     const f2 = el("div", "im-field");
     const chips = el("div", "im-chips");
     for (const [k, c] of Object.entries(WORDS)) {
@@ -155,6 +154,44 @@
     f3.append(el("p", "im-label", "Hint for the imposter"), seg([[true, "Hint word", "e.g. Cricket → Wicket"], [false, "No hint", "Harder for the imposter"]], set.hint, (v) => onChange({ ...set, hint: v })));
     box.append(f1, f2, f3);
     return box;
+  }
+
+  // talking time: presets, or your own minutes and seconds (one device and rooms)
+  function talkField(set, onSet, redraw) {
+    const tf = el("div", "im-field");
+    const PRESETS = [0, 60, 120, 180, 300];
+    tf.append(el("p", "im-label", "Talking time"), seg([[0, "No clock"], [60, "1 min"], [120, "2 min"], [180, "3 min"], [300, "5 min"]], set.time, (v) => (onSet((set = { ...set, time: v })), redraw())));
+    // or any time you like, in minutes and seconds
+    const own = el("div", "im-own-time");
+    const mm = el("input", "im-input im-num");
+    const ss = el("input", "im-input im-num");
+    for (const [inp, max, label] of [[mm, 60, "Minutes"], [ss, 59, "Seconds"]]) {
+      inp.type = "number";
+      inp.min = 0;
+      inp.max = max;
+      inp.inputMode = "numeric";
+      inp.setAttribute("aria-label", label);
+    }
+    const custom = !PRESETS.includes(set.time);
+    mm.value = custom ? Math.floor(set.time / 60) : "";
+    ss.value = custom ? set.time % 60 : "";
+    mm.placeholder = "min";
+    ss.placeholder = "sec";
+    const apply = () => {
+      const t = Math.max(0, Math.min(3600, Math.round(+mm.value || 0) * 60 + Math.max(0, Math.min(59, Math.round(+ss.value || 0)))));
+      if (!t) return;
+      onSet((set = { ...set, time: t }));
+      tf.querySelectorAll(".im-seg button").forEach((b) => b.classList.remove("on"));
+      own.classList.add("on");
+      hint.textContent = `Custom: ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+    };
+    mm.addEventListener("change", apply);
+    ss.addEventListener("change", apply);
+    const hint = el("small", null, custom ? `Custom: ${Math.floor(set.time / 60)}:${String(set.time % 60).padStart(2, "0")}` : "Or your own time");
+    own.classList.toggle("on", custom);
+    own.append(hint, mm, el("span", null, ":"), ss);
+    tf.append(own);
+    return tf;
   }
 
   // ---------- the first screen ----------
@@ -224,39 +261,7 @@
       });
       add.disabled = names.length >= 15;
       card.append(list, add, settingsUI(set, names.length, (s) => ((set = s), draw())));
-      const tf = el("div", "im-field");
-      const PRESETS = [0, 60, 120, 180, 300];
-      tf.append(el("p", "im-label", "Talking time"), seg([[0, "No clock"], [60, "1 min"], [120, "2 min"], [180, "3 min"], [300, "5 min"]], set.time, (v) => ((set = { ...set, time: v }), draw())));
-      // or any time you like, in minutes and seconds
-      const own = el("div", "im-own-time");
-      const mm = el("input", "im-input im-num");
-      const ss = el("input", "im-input im-num");
-      for (const [inp, max, label] of [[mm, 60, "Minutes"], [ss, 59, "Seconds"]]) {
-        inp.type = "number";
-        inp.min = 0;
-        inp.max = max;
-        inp.inputMode = "numeric";
-        inp.setAttribute("aria-label", label);
-      }
-      const custom = !PRESETS.includes(set.time);
-      mm.value = custom ? Math.floor(set.time / 60) : "";
-      ss.value = custom ? set.time % 60 : "";
-      mm.placeholder = "min";
-      ss.placeholder = "sec";
-      const apply = () => {
-        const t = Math.max(0, Math.min(3600, Math.round(+mm.value || 0) * 60 + Math.max(0, Math.min(59, Math.round(+ss.value || 0)))));
-        if (!t) return;
-        set = { ...set, time: t };
-        tf.querySelectorAll(".im-seg button").forEach((b) => b.classList.remove("on"));
-        own.classList.add("on");
-        hint.textContent = `Custom: ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-      };
-      mm.addEventListener("change", apply);
-      ss.addEventListener("change", apply);
-      const hint = el("small", null, custom ? `Custom: ${Math.floor(set.time / 60)}:${String(set.time % 60).padStart(2, "0")}` : "Or your own time");
-      own.classList.toggle("on", custom);
-      own.append(hint, mm, el("span", null, ":"), ss);
-      tf.append(own);
+      const tf = talkField(set, (v) => (set = v), draw);
       card.append(
         tf,
         row(
@@ -339,7 +344,7 @@
     const c = el("p", "im-clock");
     let left = sec;
     const tick = () => {
-      c.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "Time's up: vote!";
+      c.textContent = left > 0 ? `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "⏰ Time's up: vote!";
       c.classList.toggle("low", left <= 10);
       if (left-- <= 0) stopClock();
     };
@@ -502,6 +507,8 @@
     if (m.t === "icard") {
       if (window.Party) window.Party.began("imposter");
       N.card = m.out ? null : m;
+      // the talking clock, from the server (it may have been running a while if you rejoined)
+      N.talkEnds = m.talk ? Date.now() + m.talk : 0;
       N.rev = m.revealed || null;
       N.voted = null;
       N.look = false;
@@ -557,8 +564,9 @@
     if (isHost()) {
       onlineSet = onlineSet || SET();
       card.append(settingsUI(onlineSet, Math.max(3, N.players.length), (s) => ((onlineSet = s), store.set("settings", { ...store.get("settings", {}), ...s }), lobby())));
+      card.append(talkField(onlineSet, (s) => ((onlineSet = s), store.set("settings", { ...store.get("settings", {}), time: s.time })), lobby));
       const n = N.players.filter((p) => p.online).length;
-      const deal = () => send({ t: "istart", cats: onlineSet.cats, imposters: onlineSet.imposters, hint: onlineSet.hint });
+      const deal = () => send({ t: "istart", cats: onlineSet.cats, imposters: onlineSet.imposters, hint: onlineSet.hint, time: onlineSet.time || 0 });
       const go = button(n < 3 ? `Waiting for players (${n}/3)` : `Deal the cards · ${n} players`, "primary big", deal);
       go.disabled = n < 3;
       card.append(go);
@@ -584,12 +592,29 @@
       card.append(face, el("p", "im-p center small", "Tap the card to hide it."));
     }
     if (N.starter) card.append(el("p", "im-p center", `${N.starter} gives the first clue. Go round, one word each.`));
+    if (N.talkEnds) card.append(onlineClock());
     card.append(button("Ready to vote", "primary big", () => ((view = "vote"), onlineVote())));
     setStage(card);
+  }
+  // the room's talking clock: the same on every phone
+  function onlineClock() {
+    const c = el("p", "im-clock");
+    const tick = () => {
+      if (!c.isConnected && clock) return;
+      const left = Math.max(0, Math.ceil((N.talkEnds - Date.now()) / 1000));
+      c.textContent = left > 0 ? `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "⏰ Time's up: vote!";
+      c.classList.toggle("low", left <= 10);
+      if (!left) stopClock();
+    };
+    stopClock();
+    tick();
+    clock = setInterval(tick, 1000);
+    return c;
   }
   function onlineVote() {
     const card = el("div", "im-card");
     card.append(el("p", "im-eyebrow center", "Everyone votes on their own phone"), el("h2", "im-h big center", "Who's the imposter?"));
+    if (N.talkEnds) card.append(onlineClock());
     const others = N.players.filter((p) => p.inRound && p.id !== N.me).map((p) => [p.id, p.name]);
     card.append(
       voteGrid(others, (id) => {
@@ -614,7 +639,7 @@
     const card = revealCard({ word: v.word, hint: v.hint, imposters: v.imposters.map((x) => x.name), caught, voted, votes: v.votes });
     if (tie) card.prepend(el("p", "im-verdict", "A tie: nobody was voted out."));
     const inRoom = window.Party && window.Party.inRoom("imposter");
-    if (isHost()) card.append(row(button("Back to the room", "", () => (inRoom ? window.Party.back() : ((N.card = null), (N.rev = null), lobby()))), button("Next round", "primary", () => send({ t: "istart", cats: (onlineSet || SET()).cats, imposters: (onlineSet || SET()).imposters, hint: (onlineSet || SET()).hint }))));
+    if (isHost()) card.append(row(button("Back to the room", "", () => (inRoom ? window.Party.back() : ((N.card = null), (N.rev = null), lobby()))), button("Next round", "primary", () => send({ t: "istart", cats: (onlineSet || SET()).cats, imposters: (onlineSet || SET()).imposters, hint: (onlineSet || SET()).hint, time: (onlineSet || SET()).time || 0 }))));
     else card.append(el("p", "im-wait", "The host deals the next round."), ...(inRoom ? [button("Back to the room", "ghost", () => window.Party.back())] : []));
     setStage(card);
   }

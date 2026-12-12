@@ -418,3 +418,64 @@ body.bg-open { overflow: hidden; }
 .im-own-time small { margin-right: auto; color: var(--muted); font-size: 13px; }
 .im-own-time.on small { color: var(--ink); font-weight: 650; }
 .im-num { width: 64px; text-align: center; padding: 7px 6px; }
+.im-warn { margin: 8px 0 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, #e0a33a 16%, var(--paper)); color: var(--ink-soft); font-size: 13px; }
+
+/* ---------- Ludo: nothing cut off at the top ---------- */
+.lu-board { overflow: visible; }
+.lu-yard.c-red { border-top-left-radius: 18px; } .lu-yard.c-green { border-top-right-radius: 18px; }
+.lu-yard.c-yellow { border-bottom-right-radius: 18px; } .lu-yard.c-blue { border-bottom-left-radius: 18px; }
+.lu-panels.top { margin-bottom: 16px; }
+.lu-main { padding-top: 18px; }
+.lu-tok { z-index: 10; }
+
+/* ---------- Ludo: the winner's party ---------- */
+.lu-party { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; align-content: center; gap: 8px; overflow: hidden; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--c) 55%, #fff) 0%, var(--c) 45%, color-mix(in srgb, var(--c) 55%, #000) 100%); animation: lp-in 0.35s ease-out; }
+.lu-party.out { animation: lp-out 0.35s ease-in forwards; }
+@keyframes lp-in { from { opacity: 0; transform: scale(1.04); } }
+@keyframes lp-out { to { opacity: 0; } }
+.lu-party::before { content: ""; position: absolute; inset: -50%; background: repeating-conic-gradient(rgba(255, 255, 255, 0.14) 0 10deg, transparent 10deg 20deg); animation: lp-rays 14s linear infinite; }
+@keyframes lp-rays { to { transform: rotate(360deg); } }
+.lu-party-conf i { position: absolute; top: -20px; left: calc(var(--x) * 100%); width: 10px; height: 16px; border-radius: 2px; background: var(--h); transform: rotate(var(--r)); animation: lp-fall 2.8s linear infinite; animation-delay: calc(var(--d) * -1); }
+@keyframes lp-fall { to { transform: translateY(110vh) rotate(calc(var(--r) + 720deg)); } }
+.lu-party-text { position: relative; text-align: center; color: #fff; text-shadow: 0 3px 12px rgba(0, 0, 0, 0.35); }
+.lu-party-eyebrow { margin: 0; font: 800 13px var(--font); letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.9; }
+.lu-party-name { margin: 2px 0 0; font: 900 clamp(30px, 8vw, 52px) var(--display); letter-spacing: -0.02em; animation: lp-pop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) 0.3s both; }
+.lu-party-tap { margin: 8px 0 0; font-size: 12px; opacity: 0.7; }
+@keyframes lp-pop { from { transform: scale(0.3); opacity: 0; } }
+
+/* the panda (sizes in --u so it scales with the screen) */
+.lu-panda { --u: min(1.15vw, 1.15vh, 7px); position: relative; width: calc(var(--u) * 30); height: calc(var(--u) * 44); animation: pd-dance 0.9s ease-in-out infinite; transform-origin: 50% 100%; }
+.lu-panda i { position: absolute; display: block; font-style: normal; }
+.pd-crown { position: absolute; left: 50%; top: calc(var(--u) * -9); width: calc(var(--u) * 16); height: calc(var(--u) * 11.5); transform: translateX(-50%) rotate(-6deg); z-index: 3; animation: pd-crown 0.9s ease-in-out infinite; filter: drop-shadow(0 calc(var(--u) * 0.6) calc(var(--u) * 0.8) rgba(0, 0, 0, 0.35)); }
+.pd-crown svg { width: 100%; height: 100%; overflow: visible; }
+.pd-crown .cr { fill: #ffd257; stroke: #b8860b; stroke-width: 3; stroke-linejoin: round; }
+.pd-crown .cr-band { fill: #f2b52a; stroke: #b8860b; stroke-width: 2; }
+.pd-crown .gem { fill: var(--c); stroke: #fff; stroke-width: 2; }
+.pd-crown b { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font: 900 calc(var(--u) * 5) var(--display); color: var(--c); -webkit-text-stroke: calc(var(--u) * 0.25) #fff; paint-order: stroke; }
+.pd-head { position: absolute; left: 50%; top: 0; width: calc(var(--u) * 22); height: calc(var(--u) * 19); transform: translateX(-50%); background: #fff; border-radius: 50% 50% 46% 46%; box-shadow: inset 0 calc(var(--u) * -1.4) 0 #e4e4ea; z-index: 2; animation: pd-bob 0.45s ease-in-out infinite alternate; }
+.pd-head .ear { top: calc(var(--u) * -1.8); width: calc(var(--u) * 7); height: calc(var(--u) * 7); border-radius: 50%; background: #1d1d24; }
+.pd-head .ear.l { left: calc(var(--u) * -0.6); } .pd-head .ear.r { right: calc(var(--u) * -0.6); }
+.pd-head .patch { top: calc(var(--u) * 6.5); width: calc(var(--u) * 5.6); height: calc(var(--u) * 6.8); border-radius: 50%; background: #1d1d24; }
+.pd-head .patch.l { left: calc(var(--u) * 4); transform: rotate(28deg); } .pd-head .patch.r { right: calc(var(--u) * 4); transform: rotate(-28deg); }
+.pd-head .patch i { left: 30%; top: 26%; width: 38%; height: 34%; border-radius: 50%; background: #fff; animation: pd-blink 3s infinite; }
+.pd-head .nose { left: 50%; top: calc(var(--u) * 12.2); width: calc(var(--u) * 3.4); height: calc(var(--u) * 2.2); transform: translateX(-50%); border-radius: 50% 50% 60% 60%; background: #1d1d24; }
+.pd-head .mouth { left: 50%; top: calc(var(--u) * 14.2); width: calc(var(--u) * 5); height: calc(var(--u) * 2.6); transform: translateX(-50%); border-radius: 0 0 50% 50%; background: #c2384e; }
+.pd-head .blush { top: calc(var(--u) * 12.5); width: calc(var(--u) * 3); height: calc(var(--u) * 1.8); border-radius: 50%; background: #ffb3c1; }
+.pd-head .blush.l { left: calc(var(--u) * 2.4); } .pd-head .blush.r { right: calc(var(--u) * 2.4); }
+.pd-body { position: absolute; left: 50%; top: calc(var(--u) * 16); width: calc(var(--u) * 20); height: calc(var(--u) * 20); transform: translateX(-50%); background: #1d1d24; border-radius: 46% 46% 40% 40%; }
+.pd-body .belly { left: 50%; top: calc(var(--u) * 3.5); width: calc(var(--u) * 13); height: calc(var(--u) * 13); transform: translateX(-50%); border-radius: 50%; background: #fff; }
+.pd-body .arm { top: calc(var(--u) * 2); width: calc(var(--u) * 6); height: calc(var(--u) * 13); border-radius: calc(var(--u) * 3); background: #1d1d24; transform-origin: 50% 12%; }
+.pd-body .arm.l { left: calc(var(--u) * -3.5); animation: pd-arm-l 0.45s ease-in-out infinite alternate; }
+.pd-body .arm.r { right: calc(var(--u) * -3.5); animation: pd-arm-r 0.45s ease-in-out infinite alternate; }
+.pd-body .leg { bottom: calc(var(--u) * -6.5); width: calc(var(--u) * 7); height: calc(var(--u) * 9); border-radius: calc(var(--u) * 3.5); background: #1d1d24; transform-origin: 50% 0; }
+.pd-body .leg.l { left: calc(var(--u) * 1.5); animation: pd-leg 0.45s ease-in-out infinite alternate; }
+.pd-body .leg.r { right: calc(var(--u) * 1.5); animation: pd-leg 0.45s ease-in-out infinite alternate-reverse; }
+@keyframes pd-dance { 0%, 100% { transform: rotate(-9deg) translateY(0); } 25% { transform: rotate(0) translateY(calc(var(--u) * -3)); } 50% { transform: rotate(9deg) translateY(0); } 75% { transform: rotate(0) translateY(calc(var(--u) * -3)); } }
+@keyframes pd-bob { to { transform: translateX(-50%) rotate(6deg); } }
+@keyframes pd-crown { 50% { transform: translateX(-50%) rotate(8deg) translateY(calc(var(--u) * -1)); } }
+@keyframes pd-arm-l { from { transform: rotate(20deg); } to { transform: rotate(150deg); } }
+@keyframes pd-arm-r { from { transform: rotate(-150deg); } to { transform: rotate(-20deg); } }
+@keyframes pd-leg { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+@keyframes pd-blink { 0%, 90%, 100% { transform: scaleY(1); } 94% { transform: scaleY(0.1); } }
+@media (prefers-reduced-motion: reduce) { .lu-party::before, .lu-party-conf, .lu-panda, .lu-panda i, .pd-crown, .pd-head { animation: none !important; } }

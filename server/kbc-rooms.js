@@ -93,7 +93,7 @@ function impCard(room, seat) {
   if (!r || !r.dealt.includes(seat.id)) return { t: "icard", round: r ? r.round : 0, out: true };
   const imp = r.impIds.includes(seat.id);
   // the crew see the word; the imposter sees only a hint word (if hints are on)
-  return { t: "icard", round: r.round, imposter: imp, word: imp ? null : r.word, hint: imp && r.hint ? HINTS[r.word] || WORDS[r.cat].label : null, n: r.impIds.length, revealed: r.revealed ? impReveal(room) : null };
+  return { t: "icard", round: r.round, talk: r.time ? Math.max(0, r.time * 1000 - (Date.now() - r.at)) : 0, imposter: imp, word: imp ? null : r.word, hint: imp && r.hint ? HINTS[r.word] || WORDS[r.cat].label : null, n: r.impIds.length, revealed: r.revealed ? impReveal(room) : null };
 }
 function impReveal(room) {
   const r = room.imp;
@@ -397,7 +397,7 @@ function connect(ws) {
         }
         const names = {};
         for (const s of here) names[s.id] = s.name;
-        room.imp = { round: (room.imp ? room.imp.round : 0) + 1, cat, word, hint: m.hint !== false, impIds: ids.slice(0, n), dealt: here.map((s) => s.id), votes: {}, revealed: false, names, starter: here[randInt(here.length)].name };
+        room.imp = { round: (room.imp ? room.imp.round : 0) + 1, cat, word, hint: m.hint !== false, time: num(m.time, 0, 3600), at: Date.now(), impIds: ids.slice(0, n), dealt: here.map((s) => s.id), votes: {}, revealed: false, names, starter: here[randInt(here.length)].name };
         room.phase = "playing";
         for (const s of here) send(s.ws, { ...impCard(room, s), starter: room.imp.starter });
         return toAll(room, boardMsg(room));
