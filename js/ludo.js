@@ -83,7 +83,6 @@
       <span class="lu-brand"><i class="lu-logo"><b></b><b></b><b></b><b></b></i>Ludo</span>
       <span class="lu-meta" data-meta></span>
       <span class="lu-turn" data-turn></span>
-      <button class="lu-x" type="button" data-testparty title="Test the winner's dance (temporary)">🐼 Test</button>
       <button class="lu-x" type="button" data-help aria-label="How to play">?</button>
       <button class="lu-x" type="button" data-exit>✕ <span>Exit</span></button>
     </header>
@@ -782,11 +781,6 @@
     modal.hidden = false;
   }
   $("[data-help]").addEventListener("click", help);
-  // TEMPORARY: try the winner's dance without finishing a game (remove once it's approved)
-  $("[data-testparty]").addEventListener("click", () => {
-    const ci = Math.floor(Math.random() * 4);
-    celebrate({ ci, name: myName() || COLORS[ci].name });
-  });
 
   // ---------- leaving mid-game: ask in the game's own style ----------
   function askLeave() {
