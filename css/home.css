@@ -699,3 +699,11 @@ body.in-game .brand span { display: none; }
   .mp-board:not(.open)::after { content: "▸ all"; font-size: 10.5px; color: var(--muted); }
   .mp-board .row { gap: 6px; }
 }
+/* Join a room: the code box fills the card on every screen, at the bottom like the other cards' Play */
+.mode-grid .tile.gt-join:hover { transform: none; box-shadow: none; }
+.gt-join .gt-body { align-items: stretch; }
+.gt-join .tile-eyebrow, .gt-join .tile-name, .gt-join .tile-desc { align-self: flex-start; }
+.gt-join .jt-form { align-self: stretch; width: 100%; margin-top: auto; }
+.gt-join .jt-form input { width: 0; font-size: 17px; letter-spacing: 0.16em; text-align: center; }
+.gt-join .jt-form .btn { flex: none; }
+.gt-join .jt-make { align-self: center; }
